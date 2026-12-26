@@ -9,22 +9,16 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.LocalLibrary
-import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.LocalLibrary
-import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -40,14 +34,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.R
-import com.example.data.model.BookEntity
 import com.example.data.model.SearchFilter
 import com.example.ui.screens.BookEditorSheet
 import com.example.ui.screens.LibraryScreen
@@ -55,16 +44,6 @@ import com.example.ui.screens.StoryGraphSyncScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-enum class FolioTab(
-    val labelRes: Int,
-    val selectedIcon: ImageVector,
-    val unselectedIcon: ImageVector,
-    val tag: String
-) {
-    LIBRARY(R.string.nav_library, Icons.Rounded.LocalLibrary, Icons.Outlined.LocalLibrary, "nav_library"),
-    SYNC(R.string.nav_sync, Icons.Rounded.Sync, Icons.Outlined.Sync, "nav_sync")
-}
 
 @Composable
 fun FolioApp(viewModel: FolioViewModel) {
@@ -81,7 +60,7 @@ fun FolioApp(viewModel: FolioViewModel) {
     val lastImportResult by viewModel.lastImportResult.collectAsStateWithLifecycle()
     val matchSearchState by viewModel.matchSearchState.collectAsStateWithLifecycle()
 
-    var currentTab by rememberSaveable { mutableStateOf(FolioTab.LIBRARY) }
+    var showAccount by rememberSaveable { mutableStateOf(false) }
     var isSearchActive by rememberSaveable { mutableStateOf(false) }
     var editorVisible by remember { mutableStateOf(false) }
     var editingBookId by remember { mutableStateOf<Long?>(null) }
@@ -163,12 +142,13 @@ fun FolioApp(viewModel: FolioViewModel) {
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val useNavRail = maxWidth >= 600.dp
-
         Scaffold(
+            // Only reserve the status bar. Content draws behind the bottom
+            // gesture area so it can extend below the drag handle.
+            contentWindowInsets = WindowInsets.statusBars,
             snackbarHost = { SnackbarHost(snackbarHostState) },
             floatingActionButton = {
-                if (currentTab == FolioTab.LIBRARY && !isSearchActive && libraryState.allBooks.isNotEmpty()) {
+                if (!showAccount && !isSearchActive && libraryState.allBooks.isNotEmpty()) {
                     ExtendedFloatingActionButton(
                         onClick = {
                             editingBookId = null
@@ -178,111 +158,70 @@ fun FolioApp(viewModel: FolioViewModel) {
                         text = { Text("Add Book") },
                         containerColor = MaterialTheme.colorScheme.primaryContainer,
                         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.testTag("fab_add_book")
+                        modifier = Modifier
+                            .navigationBarsPadding()
+                            .testTag("fab_add_book")
                     )
-                }
-            },
-            bottomBar = {
-                if (!useNavRail) {
-                    NavigationBar {
-                        FolioTab.entries.forEach { tab ->
-                            val selected = currentTab == tab
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { currentTab = tab },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                        contentDescription = stringResource(tab.labelRes)
-                                    )
-                                },
-                                label = { Text(stringResource(tab.labelRes)) },
-                                modifier = Modifier.testTag(tab.tag)
-                            )
-                        }
-                    }
                 }
             }
         ) { innerPadding ->
-            Row(
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                if (useNavRail) {
-                    NavigationRail(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                    ) {
-                        FolioTab.entries.forEach { tab ->
-                            val selected = currentTab == tab
-                            NavigationRailItem(
-                                selected = selected,
-                                onClick = { currentTab = tab },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                        contentDescription = stringResource(tab.labelRes)
-                                    )
-                                },
-                                label = { Text(stringResource(tab.labelRes)) },
-                                modifier = Modifier.testTag(tab.tag)
-                            )
-                        }
-                    }
-                }
-
-                Box(modifier = Modifier.weight(1f).fillMaxSize()) {
-                    AnimatedContent(
-                        targetState = currentTab,
-                        transitionSpec = { fadeIn() togetherWith fadeOut() },
-                        label = "tab_content"
-                    ) { tab ->
-                        when (tab) {
-                            FolioTab.LIBRARY -> LibraryScreen(
-                                books = libraryState.allBooks,
-                                isSearchActive = isSearchActive,
-                                searchQuery = searchQuery,
-                                searchState = searchState,
-                                previewDescription = previewDescription,
-                                isLoadingDescription = isLoadingDescription,
-                                onOpenSearch = { isSearchActive = true },
-                                onCloseSearch = {
-                                    isSearchActive = false
-                                    viewModel.onSearchQueryChange("")
-                                    viewModel.setSearchFilter(SearchFilter.ALL)
-                                },
-                                onSearchQueryChange = viewModel::onSearchQueryChange,
-                                onSubmitSearch = viewModel::submitSearch,
-                                onLoadWorkDescription = viewModel::loadWorkDescription,
-                                onAddSearchResult = viewModel::addSearchResult,
-                                onBookClick = { book ->
-                                    viewModel.onBookOpened(book)
-                                    editingBookId = book.id
-                                    editorVisible = true
-                                },
-                                onCoverLoadFailed = viewModel::onCoverLoadFailed,
-                                onAddManualBook = {
-                                    editingBookId = null
-                                    editorVisible = true
-                                },
-                                onImportCsv = launchImport
-                            )
-
-                            FolioTab.SYNC -> StoryGraphSyncScreen(
-                                bookCount = libraryState.allBooks.size,
-                                isImporting = libraryState.isImporting,
-                                lastImportResult = lastImportResult,
-                                preferences = preferences,
-                                onImportCsvFile = launchImport,
-                                onPasteCsvImport = viewModel::importCsvText,
-                                onExportCsvFile = launchExport,
-                                onShareCsv = viewModel::shareExportCsv,
-                                onDismissImportResult = viewModel::dismissImportResult,
-                                onDynamicColorChange = viewModel::setDynamicColor,
-                                onThemeModeChange = viewModel::setThemeMode,
-                                onClearLibrary = viewModel::clearLibrary
-                            )
-                        }
+                AnimatedContent(
+                    targetState = showAccount,
+                    transitionSpec = { fadeIn() togetherWith fadeOut() },
+                    label = "page_content"
+                ) { account ->
+                    if (account) {
+                        StoryGraphSyncScreen(
+                            bookCount = libraryState.allBooks.size,
+                            isImporting = libraryState.isImporting,
+                            lastImportResult = lastImportResult,
+                            preferences = preferences,
+                            onImportCsvFile = launchImport,
+                            onPasteCsvImport = viewModel::importCsvText,
+                            onExportCsvFile = launchExport,
+                            onShareCsv = viewModel::shareExportCsv,
+                            onDismissImportResult = viewModel::dismissImportResult,
+                            onDynamicColorChange = viewModel::setDynamicColor,
+                            onThemeModeChange = viewModel::setThemeMode,
+                            onClearLibrary = viewModel::clearLibrary,
+                            onClose = { showAccount = false }
+                        )
+                    } else {
+                        LibraryScreen(
+                            books = libraryState.allBooks,
+                            isSearchActive = isSearchActive,
+                            searchQuery = searchQuery,
+                            searchState = searchState,
+                            previewDescription = previewDescription,
+                            isLoadingDescription = isLoadingDescription,
+                            onOpenSearch = { isSearchActive = true },
+                            onOpenAccount = { showAccount = true },
+                            onCloseSearch = {
+                                isSearchActive = false
+                                viewModel.onSearchQueryChange("")
+                                viewModel.setSearchFilter(SearchFilter.ALL)
+                            },
+                            onSearchQueryChange = viewModel::onSearchQueryChange,
+                            onSubmitSearch = viewModel::submitSearch,
+                            onLoadWorkDescription = viewModel::loadWorkDescription,
+                            onAddSearchResult = viewModel::addSearchResult,
+                            onBookClick = { book ->
+                                viewModel.onBookOpened(book)
+                                editingBookId = book.id
+                                editorVisible = true
+                            },
+                            onCoverLoadFailed = viewModel::onCoverLoadFailed,
+                            onAddManualBook = {
+                                editingBookId = null
+                                editorVisible = true
+                            },
+                            onImportCsv = launchImport
+                        )
                     }
                 }
             }
@@ -319,7 +258,7 @@ fun FolioApp(viewModel: FolioViewModel) {
                 viewModel.clearMatchSearch()
                 editorVisible = false
                 editingBookId = null
-                currentTab = FolioTab.LIBRARY
+                showAccount = false
                 isSearchActive = true
                 viewModel.searchDiscover(author, SearchFilter.AUTHOR)
             },
@@ -327,7 +266,7 @@ fun FolioApp(viewModel: FolioViewModel) {
                 viewModel.clearMatchSearch()
                 editorVisible = false
                 editingBookId = null
-                currentTab = FolioTab.LIBRARY
+                showAccount = false
                 isSearchActive = true
                 viewModel.searchSeries(seriesName, seriesId, authorHint)
             },

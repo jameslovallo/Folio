@@ -14,6 +14,9 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,6 +36,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
@@ -113,6 +117,7 @@ fun LibraryScreen(
     previewDescription: String,
     isLoadingDescription: Boolean,
     onOpenSearch: () -> Unit,
+    onOpenAccount: () -> Unit,
     onCloseSearch: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onSubmitSearch: (String?) -> Unit,
@@ -178,11 +183,14 @@ fun LibraryScreen(
         val coverWidth = if (maxWidth >= 600.dp) 120.dp else 104.dp
         val coverHeight = coverWidth * 1.5f
 
+        val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 880.dp),
-            contentPadding = PaddingValues(bottom = 104.dp)
+            // Extra bottom padding lets the last shelf scroll clear of the
+            // system drag handle while content still draws behind it.
+            contentPadding = PaddingValues(bottom = 104.dp + navBarBottom)
         ) {
             item(key = "header") {
                 AnimatedContent(
@@ -267,15 +275,27 @@ fun LibraryScreen(
                                 style = MaterialTheme.typography.displayMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
-                            IconButton(
-                                onClick = onOpenSearch,
-                                modifier = Modifier.testTag("library_search_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Search,
-                                    contentDescription = stringResource(R.string.action_search_books),
-                                    tint = MaterialTheme.colorScheme.onSurface
-                                )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = onOpenSearch,
+                                    modifier = Modifier.testTag("library_search_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Search,
+                                        contentDescription = stringResource(R.string.action_search_books),
+                                        tint = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                                IconButton(
+                                    onClick = onOpenAccount,
+                                    modifier = Modifier.testTag("library_account_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AccountCircle,
+                                        contentDescription = "Account and StoryGraph",
+                                        tint = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
                             }
                         }
                     }
