@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -1065,6 +1066,10 @@ private fun SeriesBookmarkRibbon(
     } else {
         seriesOrder.toString()
     }
+    // Inverse surface tokens give an opposite-tone ribbon; the outline in the
+    // text color keeps it legible on bright and dark covers.
+    val ribbonFill = MaterialTheme.colorScheme.inverseSurface
+    val ribbonContent = MaterialTheme.colorScheme.inverseOnSurface
     Box(
         contentAlignment = Alignment.TopCenter,
         modifier = modifier
@@ -1075,14 +1080,15 @@ private fun SeriesBookmarkRibbon(
                 spotColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.40f)
             )
             .clip(BookmarkRibbonShape)
-            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.94f))
+            .background(ribbonFill)
+            .border(1.dp, ribbonContent.copy(alpha = 0.75f), BookmarkRibbonShape)
             .widthIn(min = 24.dp)
             .padding(start = 5.dp, end = 5.dp, top = 4.dp, bottom = 10.dp)
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-            color = MaterialTheme.colorScheme.onPrimary,
+            color = ribbonContent,
             maxLines = 1
         )
     }
