@@ -101,9 +101,7 @@ fun LibraryScreen(
         )
     }
 
-    val primaryShelfTint = MaterialTheme.colorScheme.primaryContainer
-    val secondaryShelfTint = MaterialTheme.colorScheme.secondaryContainer
-    val tertiaryShelfTint = MaterialTheme.colorScheme.tertiaryContainer
+    val unifiedShelfTint = MaterialTheme.colorScheme.secondaryContainer
 
     BoxWithConstraints(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val coverWidth = if (maxWidth >= 600.dp) 120.dp else 104.dp
@@ -152,7 +150,7 @@ fun LibraryScreen(
                             books = readingBooks,
                             coverWidth = coverWidth,
                             coverHeight = coverHeight,
-                            shelfTint = primaryShelfTint,
+                            shelfTint = unifiedShelfTint,
                             title = null,
                             authorSummary = null,
                             isSeries = false,
@@ -160,7 +158,7 @@ fun LibraryScreen(
                             showSeriesOrderBadge = false,
                             onBookClick = onBookClick,
                             onCoverLoadFailed = onCoverLoadFailed,
-                            modifier = Modifier.padding(bottom = 22.dp)
+                            modifier = Modifier.padding(bottom = 20.dp)
                         )
                     }
                 }
@@ -181,7 +179,7 @@ fun LibraryScreen(
                             books = shelf.books,
                             coverWidth = coverWidth,
                             coverHeight = coverHeight,
-                            shelfTint = secondaryShelfTint,
+                            shelfTint = unifiedShelfTint,
                             title = shelf.title,
                             authorSummary = shelf.authorSummary,
                             isSeries = shelf.isSeries,
@@ -210,7 +208,7 @@ fun LibraryScreen(
                             books = shelf.books,
                             coverWidth = coverWidth,
                             coverHeight = coverHeight,
-                            shelfTint = tertiaryShelfTint,
+                            shelfTint = unifiedShelfTint,
                             title = shelf.title,
                             authorSummary = shelf.authorSummary,
                             isSeries = shelf.isSeries,
@@ -468,13 +466,10 @@ private fun ScrollingBookshelf(
     val outlineSubtle = MaterialTheme.colorScheme.outlineVariant
 
     Column(modifier = modifier.fillMaxWidth()) {
-        // Horizontal scrolling row of pure book covers resting directly on the shelf plank
+        // Horizontal scrolling row of pure book covers extending to screen edges while keeping initial offset (16.dp + 10.dp)
         LazyRow(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)),
-            contentPadding = PaddingValues(horizontal = 10.dp),
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 26.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.Bottom
         ) {
