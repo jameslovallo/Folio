@@ -12,7 +12,8 @@ import java.util.concurrent.TimeUnit
 data class ResolvedSeries(
     val seriesId: String,
     val seriesName: String,
-    val seriesOrder: Double? = null
+    val seriesOrder: Double? = null,
+    val publishYear: Int? = null
 )
 
 data class SeriesWorkPart(
@@ -29,6 +30,9 @@ data class SeriesWorkPart(
  */
 object WikidataSeriesClient {
     private const val API_URL = "https://www.wikidata.org/w/api.php"
+
+    @Volatile
+    private var cooldownUntilMs: Long = 0L
 
     private val client: OkHttpClient by lazy {
         val ua = Interceptor { chain ->
@@ -48,6 +52,7 @@ object WikidataSeriesClient {
     }
 
     fun resolveSeries(title: String, author: String): ResolvedSeries? {
+        if (System.currentTimeMillis() < cooldownUntilMs) return null
         val cleanTitle = title.trim()
         if (cleanTitle.isEmpty()) return null
 
@@ -83,59 +88,68 @@ object WikidataSeriesClient {
         val entities = entitiesJson.optJSONObject("entities") ?: return null
         val authorLast = author.trim().split(" ", ",").lastOrNull { it.length >= 3 }?.lowercase(Locale.US).orEmpty()
 
-        // Prefer a literary work matching the author's last name that belongs to a series (P179)
-        var bestSeriesId: String? = null
-        var bestOrder: Double? = null
-        var fallbackSeriesId: String? = null
-        var fallbackOrder: Double? = null
+        data class SeriesClaim(val id: String, val order: Double?)
+        data class CandidateWork(val seriesClaims: List<SeriesClaim>, val publishYear: Int?, val authorMatch: Boolean)
 
+        val candidates = mutableListOf<CandidateWork>()
         for (id in ids) {
             val entity = entities.optJSONObject(id) ?: continue
             val claims = entity.optJSONObject("claims") ?: continue
             val p179 = claims.optJSONArray("P179") ?: continue
-            val p179Stmt = p179.optJSONObject(0) ?: continue
-            val seriesId = extractEntityId(p179Stmt) ?: continue
-            val order = extractOrdinal(p179Stmt)
+
+            val seriesClaims = mutableListOf<SeriesClaim>()
+            for (j in 0 until p179.length()) {
+                val stmt = p179.optJSONObject(j) ?: continue
+                val sid = extractEntityId(stmt) ?: continue
+                if (seriesClaims.none { it.id == sid }) {
+                    seriesClaims.add(SeriesClaim(sid, extractOrdinal(stmt)))
+                }
+            }
+            if (seriesClaims.isEmpty()) continue
 
             val desc = descriptions[id].orEmpty()
             val looksLiterary = desc.contains("novel") || desc.contains("book") ||
                 desc.contains("novella") || desc.contains("story") || desc.contains("series") ||
                 claims.has("P648") || claims.has("P212")
-
             if (!looksLiterary) continue
 
-            if (authorLast.isNotEmpty() && desc.contains(authorLast)) {
-                bestSeriesId = seriesId
-                bestOrder = order
-                break
-            } else if (fallbackSeriesId == null) {
-                fallbackSeriesId = seriesId
-                fallbackOrder = order
-            }
+            val pubYear = extractPublicationYear(claims.optJSONArray("P577"))
+            val authorMatch = authorLast.isNotEmpty() && desc.contains(authorLast)
+            candidates.add(CandidateWork(seriesClaims, pubYear, authorMatch))
         }
 
-        val finalSeriesId = bestSeriesId ?: fallbackSeriesId ?: return null
-        val finalOrder = if (bestSeriesId != null) bestOrder else fallbackOrder
+        val chosenWork = candidates.firstOrNull { it.authorMatch } ?: candidates.firstOrNull() ?: return null
+        val allSeriesIds = chosenWork.seriesClaims.map { it.id }.distinct()
         val seriesJson = getJson(
             "action" to "wbgetentities",
-            "ids" to finalSeriesId,
-            "props" to "labels",
+            "ids" to allSeriesIds.joinToString("|"),
+            "props" to "labels|descriptions",
             "languages" to "en",
             "format" to "json"
         ) ?: return null
+        val seriesEntities = seriesJson.optJSONObject("entities") ?: return null
 
-        val seriesName = seriesJson.optJSONObject("entities")
-            ?.optJSONObject(finalSeriesId)
-            ?.optJSONObject("labels")
-            ?.optJSONObject("en")
-            ?.optString("value")
-            ?.takeIf { it.isNotBlank() }
-            ?: return null
+        // Pick the best labeled series entity — skipping items with blank English labels (e.g. Halo Q1747150)
+        // and preferring overarching book/novel series over sub-trilogies.
+        data class ScoredSeries(val id: String, val name: String, val order: Double?, val score: Int)
+        val bestSeries = chosenWork.seriesClaims.mapNotNull { claim ->
+            val ent = seriesEntities.optJSONObject(claim.id) ?: return@mapNotNull null
+            val label = ent.optJSONObject("labels")?.optJSONObject("en")?.optString("value")?.trim().orEmpty()
+            if (label.isBlank()) return@mapNotNull null
+            val desc = ent.optJSONObject("descriptions")?.optJSONObject("en")?.optString("value")?.lowercase(Locale.US).orEmpty()
+            var score = 0
+            if (desc.contains("book series") || desc.contains("novel series")) score += 6
+            else if (desc.contains("series") || desc.contains("franchise")) score += 4
+            if (cleanTitle.startsWith("$label:", ignoreCase = true)) score += 8
+            if (claim.order != null) score += 2
+            ScoredSeries(claim.id, label, claim.order, score)
+        }.maxByOrNull { it.score } ?: return null
 
         return ResolvedSeries(
-            seriesId = finalSeriesId,
-            seriesName = seriesName,
-            seriesOrder = finalOrder
+            seriesId = bestSeries.id,
+            seriesName = bestSeries.name,
+            seriesOrder = bestSeries.order,
+            publishYear = chosenWork.publishYear
         )
     }
 
@@ -222,6 +236,10 @@ object WikidataSeriesClient {
         val request = Request.Builder().url(urlBuilder.build()).get().build()
         return runCatching {
             client.newCall(request).execute().use { res ->
+                if (res.code == 429) {
+                    cooldownUntilMs = System.currentTimeMillis() + 5 * 60_000L
+                    return@use null
+                }
                 if (!res.isSuccessful) return@use null
                 val body = res.body?.string() ?: return@use null
                 JSONObject(body)

@@ -9,6 +9,7 @@ import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 data class CatalogBookMatch(
@@ -20,16 +21,27 @@ data class CatalogBookMatch(
     val pageCount: Int = 0
 )
 
+data class FranchiseBookEntry(
+    val series: String,
+    val order: Double,
+    val publishYear: Int? = null
+)
+
 /**
  * Resolves authoritative book series titles, exact reading order (#N / #N.5),
  * page counts, and high-resolution cover URLs from public zero-key sources:
  * 1. Goodreads public autocomplete JSON (returns `(Series Name, #N)`, `numPages`, `ratingsCount`, cover URL)
- * 2. Wikipedia MediaWiki Infobox API (fallback `| series = ...` lookup)
+ * 2. Wikipedia franchise novel lists (`List of <Franchise> novels / books / media`) for large multi-author series
+ * 3. Wikipedia MediaWiki Infobox API (fallback `| series = ...` lookup)
  */
 object SeriesCatalogClient {
 
     private val SERIES_SUFFIX_REGEX = Regex("\\(([^()]+?),?\\s*#(\\d+(?:\\.\\d+)?)\\)\\s*$")
     private val SERIES_ANY_NUMBER_REGEX = Regex("\\(([^()]+?),?\\s*#(\\d+(?:\\.\\d+)?)(?:\\s*[-–—]\\s*\\d+(?:\\.\\d+)?)?\\)")
+    private val FRANCHISE_LIST_CACHE = ConcurrentHashMap<String, Map<String, FranchiseBookEntry>>()
+    private val IGNORED_FRANCHISE_PREFIXES = setOf(
+        "the", "a", "an", "part", "book", "vol", "volume", "chapter", "guide", "study"
+    )
 
     private val client: OkHttpClient by lazy {
         val dispatcher = Dispatcher().apply {
@@ -55,8 +67,9 @@ object SeriesCatalogClient {
     }
 
     /**
-     * Queries Goodreads public autocomplete (ISBN first, then cleaned title) and filters strictly
-     * against study guides, dramatized adaptations, excerpts, and unrelated authors.
+     * Queries Goodreads public autocomplete (ISBN first, then full title without truncating
+     * franchise colon prefixes, then subtitle-stripped fallback) and filters strictly against
+     * study guides, dramatized adaptations, excerpts, and unrelated authors.
      */
     fun resolveFromGoodreads(
         title: String,
@@ -66,36 +79,39 @@ object SeriesCatalogClient {
         val cleanIsbn = normalizeIsbn(isbnRaw)
         val cleanAuthor = author.trim().takeIf { it.isNotBlank() && !it.equals("Unknown Author", ignoreCase = true) }
         val authorLast = cleanAuthor?.extractLastName()
-        val trimmedTitle = title.trim()
-        val cleanedTitle = cleanTitleForSearch(trimmedTitle)
+        val fullTitle = stripParentheticals(title)
+        val shortTitle = stripSubtitle(fullTitle)
 
         // 1. Try clean ISBN first (exact edition match)
         if (cleanIsbn != null) {
             val isbnMatch = queryGoodreads(
                 query = cleanIsbn,
-                targetTitle = cleanedTitle.ifBlank { trimmedTitle },
+                targetTitle = fullTitle.ifBlank { title.trim() },
                 authorLast = authorLast,
                 isIsbnQuery = true
             )
             if (isbnMatch != null) return isbnMatch
         }
 
-        // 2. Query by cleaned title alone (avoids "Study Guide: X by Y" polluting rank #1)
-        if (cleanedTitle.isNotBlank()) {
-            val titleMatch = queryGoodreads(
-                query = cleanedTitle,
-                targetTitle = cleanedTitle,
+        // 2. Query by full title first so "Halo: First Strike" is NOT truncated to "Halo"
+        if (fullTitle.isNotBlank()) {
+            val fullMatch = queryGoodreads(
+                query = fullTitle,
+                targetTitle = fullTitle,
                 authorLast = authorLast,
                 isIsbnQuery = false
             )
-            if (titleMatch != null) return titleMatch
+            if (fullMatch != null) return fullMatch
         }
 
-        // 3. Fallback: full title if different from cleaned title
-        if (trimmedTitle.isNotBlank() && !trimmedTitle.equals(cleanedTitle, ignoreCase = true)) {
+        // 3. Fallback: strip marketing subtitle only when prefix isn't a tiny franchise tag (e.g. "All the Presidents' Wars: Twenty-Five Years...")
+        if (shortTitle.isNotBlank() &&
+            !shortTitle.equals(fullTitle, ignoreCase = true) &&
+            shortTitle.split(" ").size >= 2
+        ) {
             return queryGoodreads(
-                query = trimmedTitle,
-                targetTitle = trimmedTitle,
+                query = shortTitle,
+                targetTitle = shortTitle,
                 authorLast = authorLast,
                 isIsbnQuery = false
             )
@@ -200,10 +216,12 @@ object SeriesCatalogClient {
 
             if (!isIsbnQuery && !authorMatched) continue
 
-            val bareNorm = normalizeText(cleanTitleForSearch(bareTitle))
+            val bareNorm = normalizeText(stripParentheticals(bareTitle))
+            val bareShortNorm = normalizeText(stripSubtitle(stripParentheticals(bareTitle)))
             val titleScore = when {
-                isIsbnQuery && (bareNorm == targetNorm || authorMatched) -> 20
+                isIsbnQuery && (bareNorm == targetNorm || bareShortNorm == targetNorm || authorMatched) -> 20
                 bareNorm == targetNorm -> 16
+                bareShortNorm == targetNorm && targetNorm.isNotEmpty() -> 15
                 // Handle "Mistborn: The Final Empire" vs "The Final Empire"
                 bareNorm.endsWith(": $targetNorm") || bareTitle.substringAfter(":").trim().let { normalizeText(it) == targetNorm } -> 14
                 bareNorm.contains(targetNorm) && targetNorm.length >= 4 -> 10
@@ -235,65 +253,208 @@ object SeriesCatalogClient {
     }
 
     /**
+     * Resolves a colon-prefixed franchise book (e.g. `"Halo: First Strike"`) against Wikipedia's
+     * canonical chronological novel list (`List of <Franchise> novels / books / media`).
+     * Cached in memory per franchise prefix so resolving dozens of books hits Wikipedia only once.
+     */
+    fun resolveFromFranchiseList(title: String): FranchiseBookEntry? {
+        val prefix = extractFranchisePrefix(title) ?: return null
+        val cacheKey = prefix.lowercase(Locale.US)
+        val table = FRANCHISE_LIST_CACHE.getOrPut(cacheKey) {
+            fetchFranchiseNovelList(prefix)
+        }
+        if (table.isEmpty()) return null
+
+        val normFull = normalizeText(stripParentheticals(title))
+        table[normFull]?.let { return it }
+
+        // Match shortened anthology titles, e.g. "Halo: Evolutions" -> "Halo: Evolutions – Essential Tales..."
+        val normBeforeDash = normalizeText(
+            stripParentheticals(title).replace(Regex("\\s+[–—-]\\s+.*$"), "")
+        )
+        table[normBeforeDash]?.let { return it }
+
+        return table.entries.firstOrNull { (entryNorm, _) ->
+            entryNorm.startsWith("$normFull ") && normFull.length >= prefix.length + 4
+        }?.value
+    }
+
+    private fun fetchFranchiseNovelList(franchise: String): Map<String, FranchiseBookEntry> {
+        val candidates = listOf(
+            "List of $franchise novels",
+            "List of $franchise books",
+            "List of $franchise media"
+        )
+        for (pageTitle in candidates) {
+            val wikitext = fetchWikipediaPageWikitext(pageTitle, sectionZeroOnly = false) ?: continue
+            val parsed = parseWikipediaNovelTable(wikitext, franchise)
+            if (parsed.size >= 3) {
+                return parsed
+            }
+        }
+        return emptyMap()
+    }
+
+    internal fun parseWikipediaNovelTable(
+        wikitext: String,
+        franchise: String
+    ): Map<String, FranchiseBookEntry> {
+        val sectionRegex = Regex("={2,4}\\s*(?:Novels|Books|Fiction|Literature)\\s*={2,4}", RegexOption.IGNORE_CASE)
+        val sectionStart = sectionRegex.find(wikitext)?.range?.first ?: 0
+        val sub = wikitext.substring(sectionStart)
+        val tblStart = sub.indexOf("{|")
+        if (tblStart < 0) return emptyMap()
+        val tblEnd = sub.indexOf("|}", startIndex = tblStart)
+        val table = if (tblEnd > tblStart) sub.substring(tblStart, tblEnd) else sub.substring(tblStart)
+
+        val entries = linkedMapOf<String, FranchiseBookEntry>()
+        val franchiseNorm = normalizeText(franchise)
+        var order = 1
+
+        for (row in table.split(Regex("\\n\\|-"))) {
+            val lines = row.lines()
+                .map { it.trim() }
+                .filter { it.startsWith("|") && !it.startsWith("|}") }
+            if (lines.size < 2) continue
+            if (lines.take(2).any { it.contains("colspan", ignoreCase = true) }) continue
+
+            var firstCell = lines[0].removePrefix("|").trim()
+            if (firstCell.contains("|") && !firstCell.startsWith("[[")) {
+                val parts = firstCell.split("|", limit = 2)
+                if (parts[0].contains("=")) {
+                    firstCell = parts[1].trim()
+                }
+            }
+            val cleanedTitle = firstCell
+                .replace("''", "")
+                .replace(Regex("<ref[^>]*>.*?</ref>", RegexOption.DOT_MATCHES_ALL), "")
+                .replace(Regex("<ref[^/>]*/>"), "")
+                .replace(Regex("\\[\\[[^\\]|]+\\|([^\\]]+)\\]\\]"), "$1")
+                .replace(Regex("\\[\\[([^\\]]+)\\]\\]"), "$1")
+                .replace(Regex("\\s*\\(novel\\)\\s*$", RegexOption.IGNORE_CASE), "")
+                .trim()
+            if (cleanedTitle.length < 3 || cleanedTitle.startsWith("!")) continue
+
+            val year = lines.drop(1).take(3)
+                .firstNotNullOfOrNull { line ->
+                    Regex("\\b(19\\d{2}|20\\d{2})\\b").find(line)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                } ?: continue
+
+            val normTitle = normalizeText(cleanedTitle)
+            if (normTitle.isBlank() || normTitle in entries) continue
+            // Require entries in generic tables to look like titles in this franchise when prefix-based
+            if (franchiseNorm.isNotEmpty() && !normTitle.startsWith(franchiseNorm)) continue
+
+            val entry = FranchiseBookEntry(
+                series = franchise,
+                order = order.toDouble(),
+                publishYear = year
+            )
+            entries[normTitle] = entry
+            val baseNorm = normalizeText(cleanedTitle.replace(Regex("\\s+[–—-]\\s+.*$"), ""))
+            if (baseNorm.isNotBlank() && baseNorm !in entries && baseNorm.length >= franchiseNorm.length + 4) {
+                entries[baseNorm] = entry
+            }
+            order++
+        }
+        return entries
+    }
+
+    /**
      * Fallback lookup against Wikipedia's free MediaWiki API `{{Infobox book}}` `| series =` field.
+     * Preserves colon-prefixed titles (e.g. `"Halo: First Strike"`) instead of truncating to `"Halo"`.
      */
     fun resolveSeriesFromWikipedia(title: String): String {
-        val cleanTitle = cleanTitleForSearch(title)
-        if (cleanTitle.isBlank()) return ""
+        val fullTitle = stripParentheticals(title)
+        if (fullTitle.isBlank()) return ""
 
-        val url = "https://en.wikipedia.org/w/api.php".toHttpUrl().newBuilder()
+        val candidates = buildList {
+            add(fullTitle)
+            val shortTitle = stripSubtitle(fullTitle)
+            if (shortTitle.isNotBlank() &&
+                !shortTitle.equals(fullTitle, ignoreCase = true) &&
+                shortTitle.split(" ").size >= 2
+            ) {
+                add(shortTitle)
+            }
+        }
+
+        for (pageTitle in candidates) {
+            val content = fetchWikipediaPageWikitext(pageTitle, sectionZeroOnly = true) ?: continue
+            if (!content.contains("Infobox book", ignoreCase = true)) continue
+
+            val rawSeries = Regex("^\\|\\s*series\\s*=\\s*(.+)$", RegexOption.MULTILINE)
+                .find(content)
+                ?.groupValues
+                ?.getOrNull(1)
+                ?.trim()
+                ?: continue
+
+            if (rawSeries.startsWith("|") || rawSeries.isBlank()) continue
+
+            // Clean wiki markup: [[Dune (franchise)|''Dune'' series]] -> Dune
+            val cleaned = rawSeries
+                .replace(Regex("<ref[^>]*>.*?</ref>", RegexOption.DOT_MATCHES_ALL), "")
+                .replace(Regex("<ref[^/>]*/>"), "")
+                .replace(Regex("\\[\\[[^\\]|]+\\|([^\\]]+)\\]\\]"), "$1")
+                .replace(Regex("\\[\\[([^\\]]+)\\]\\]"), "$1")
+                .replace("''", "")
+                .replace(Regex("\\s*\\(novel\\)|\\s*\\(series\\)|\\s*series$", RegexOption.IGNORE_CASE), "")
+                .substringBefore(",")
+                .substringBefore("<")
+                .trim()
+
+            if (cleaned.length >= 2 && !cleaned.startsWith("{{")) {
+                return cleaned
+            }
+        }
+        return ""
+    }
+
+    private fun fetchWikipediaPageWikitext(pageTitle: String, sectionZeroOnly: Boolean): String? {
+        val urlBuilder = "https://en.wikipedia.org/w/api.php".toHttpUrl().newBuilder()
             .addQueryParameter("action", "query")
-            .addQueryParameter("titles", cleanTitle)
+            .addQueryParameter("titles", pageTitle)
             .addQueryParameter("prop", "revisions")
             .addQueryParameter("rvprop", "content")
-            .addQueryParameter("rvsection", "0")
             .addQueryParameter("redirects", "1")
             .addQueryParameter("format", "json")
-            .build()
-            .toString()
+        if (sectionZeroOnly) {
+            urlBuilder.addQueryParameter("rvsection", "0")
+        }
 
-        val request = Request.Builder().url(url).get().build()
+        val request = Request.Builder()
+            .url(urlBuilder.build())
+            .get()
+            .build()
         val json = runCatching {
             client.newCall(request).execute().use { res ->
                 if (!res.isSuccessful) return@use null
                 JSONObject(res.body?.string() ?: return@use null)
             }
-        }.getOrNull() ?: return ""
+        }.getOrNull() ?: return null
 
-        val pages = json.optJSONObject("query")?.optJSONObject("pages") ?: return ""
+        val pages = json.optJSONObject("query")?.optJSONObject("pages") ?: return null
         val keys = pages.keys()
-        if (!keys.hasNext()) return ""
-        val page = pages.optJSONObject(keys.next()) ?: return ""
-        val content = page.optJSONArray("revisions")
+        if (!keys.hasNext()) return null
+        val pageId = keys.next()
+        if (pageId == "-1") return null
+        val page = pages.optJSONObject(pageId) ?: return null
+        return page.optJSONArray("revisions")
             ?.optJSONObject(0)
             ?.optString("*")
-            .orEmpty()
-        if (content.isBlank() || !content.contains("Infobox book", ignoreCase = true)) return ""
+            ?.takeIf { it.isNotBlank() }
+    }
 
-        val rawSeries = Regex("^\\|\\s*series\\s*=\\s*(.+)$", RegexOption.MULTILINE)
-            .find(content)
-            ?.groupValues
-            ?.getOrNull(1)
-            ?.trim()
-            ?: return ""
-
-        if (rawSeries.startsWith("|") || rawSeries.isBlank()) return ""
-
-        // Clean wiki markup: [[Dune (franchise)|''Dune'' series]] -> Dune
-        var cleaned = rawSeries
-            .replace(Regex("<ref[^>]*>.*?</ref>", RegexOption.DOT_MATCHES_ALL), "")
-            .replace(Regex("<ref[^/>]*/>"), "")
-            .replace(Regex("\\[\\[[^\\]|]+\\|([^\\]]+)\\]\\]"), "$1")
-            .replace(Regex("\\[\\[([^\\]]+)\\]\\]"), "$1")
-            .replace("''", "")
-            .replace(Regex("\\s*\\(novel\\)|\\s*\\(series\\)|\\s*series$", RegexOption.IGNORE_CASE), "")
-            .substringBefore(",")
-            .substringBefore("<")
-            .trim()
-
-        // Guard against stray empty markers
-        if (cleaned.length < 2 || cleaned.startsWith("{{")) cleaned = ""
-        return cleaned
+    internal fun extractFranchisePrefix(title: String): String? {
+        val cleaned = stripParentheticals(title)
+        val colonIdx = cleaned.indexOf(':')
+        if (colonIdx <= 0) return null
+        val prefix = cleaned.substring(0, colonIdx).trim()
+        val words = prefix.split(Regex("\\s+")).filter { it.isNotBlank() }
+        if (prefix.length < 3 || words.isEmpty() || words.size > 3) return null
+        if (prefix.lowercase(Locale.US) in IGNORED_FRANCHISE_PREFIXES) return null
+        return prefix
     }
 
     internal fun parseSeriesFromTitle(rawTitle: String): Pair<String, Double?> {
@@ -348,9 +509,13 @@ object SeriesCatalogClient {
         ) cleaned else null
     }
 
-    private fun cleanTitleForSearch(raw: String): String =
+    private fun stripParentheticals(raw: String): String =
         raw.replace(Regex("\\s*\\(.*?\\)\\s*"), " ")
-            .substringBefore(":")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+
+    private fun stripSubtitle(raw: String): String =
+        raw.substringBefore(":")
             .replace(Regex("\\s+"), " ")
             .trim()
 

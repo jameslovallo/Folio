@@ -234,11 +234,19 @@ class FolioRepository(
             )
         }.getOrNull()
 
+        // 0b. Check Wikipedia chronological franchise novel list (handles multi-author series like Halo)
+        val franchiseMatch = if (book.series.isBlank() || book.seriesOrder == null) {
+            runCatching {
+                com.example.data.remote.SeriesCatalogClient.resolveFromFranchiseList(book.title)
+            }.getOrNull()
+        } else null
+
         var seriesName = book.series
             .ifBlank { grMatch?.series.orEmpty() }
+            .ifBlank { franchiseMatch?.series.orEmpty() }
             .ifBlank { wikidata?.seriesName.orEmpty() }
         val seriesId = wikidata?.seriesId.orEmpty().ifBlank { book.seriesId }
-        val seriesOrder = book.seriesOrder ?: grMatch?.seriesOrder ?: wikidata?.seriesOrder
+        val seriesOrder = book.seriesOrder ?: grMatch?.seriesOrder ?: franchiseMatch?.order ?: wikidata?.seriesOrder
 
         // 2. Fallback to Wikipedia Infobox
         if (seriesName.isBlank()) {

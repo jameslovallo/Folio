@@ -46,4 +46,53 @@ class SeriesShelfGroupingTest {
         assertEquals("Brandon Sanderson", shelves[1].authorSummary)
         assertEquals(listOf("The Way of Kings", "Words of Radiance"), shelves[1].books.map { it.title })
     }
+
+    @Test
+    fun unifiesMultiAuthorFranchiseSubSeriesAndUntaggedColonTitles() {
+        val allBooks = listOf(
+            BookEntity(id = 1, title = "Halo: The Fall of Reach", authors = "Eric Nylund", series = "Halo", seriesId = "Q3126185", seriesOrder = 1.0, readStatus = "read"),
+            BookEntity(id = 2, title = "Halo: First Strike", authors = "Eric Nylund", firstPublishYear = 2003, readStatus = "read"),
+            BookEntity(id = 3, title = "Halo: Cryptum", authors = "Greg Bear", series = "Halo: The Forerunner Saga", seriesOrder = 1.0, firstPublishYear = 2011, readStatus = "read"),
+            BookEntity(id = 4, title = "Halo: New Blood", authors = "Matt Forbeck", series = "Halo", seriesOrder = 15.0, firstPublishYear = 2015, readStatus = "read"),
+            BookEntity(id = 5, title = "Halo: Fractures", authors = "Troy Denning, Kelly Gay", firstPublishYear = 2016, readStatus = "read"),
+            BookEntity(id = 6, title = "Halo: Renegades", authors = "Kelly Gay", series = "Halo", seriesOrder = 26.0, firstPublishYear = 2019, readStatus = "to-read"),
+            BookEntity(id = 7, title = "Halo: Parasite's Wake", authors = "Tim Lebbon", firstPublishYear = 2026, readStatus = "to-read"),
+            BookEntity(id = 8, title = "Stolen Focus: Why You Can't Pay Attention", authors = "Johann Hari", readStatus = "to-read")
+        )
+
+        val readShelves = groupBySeriesShelves(
+            books = allBooks.filter { it.readStatus == "read" },
+            libraryContext = allBooks
+        )
+        assertEquals(listOf("Halo"), readShelves.map { it.title })
+        assertEquals("Various", readShelves[0].authorSummary)
+        assertEquals(5, readShelves[0].books.size)
+
+        val toReadShelves = groupBySeriesShelves(
+            books = allBooks.filter { it.readStatus == "to-read" },
+            libraryContext = allBooks
+        )
+        assertEquals(listOf("Halo", "Standalone"), toReadShelves.map { it.title })
+        assertEquals("Kelly Gay, Tim Lebbon", toReadShelves[0].authorSummary)
+        assertEquals(listOf("Halo: Renegades", "Halo: Parasite's Wake"), toReadShelves[0].books.map { it.title })
+        assertEquals(listOf("Stolen Focus: Why You Can't Pay Attention"), toReadShelves[1].books.map { it.title })
+    }
+
+    @Test
+    fun groupsThreePlusUntaggedFranchiseBooksEvenWithoutSeedSeriesTag() {
+        val books = listOf(
+            BookEntity(id = 1, title = "Halo: First Strike", authors = "Eric Nylund", firstPublishYear = 2003),
+            BookEntity(id = 2, title = "Halo: Ghosts of Onyx", authors = "Eric Nylund", firstPublishYear = 2006),
+            BookEntity(id = 3, title = "Halo: The Cole Protocol", authors = "Tobias S. Buckell", firstPublishYear = 2008),
+            BookEntity(id = 4, title = "Halo: Last Light", authors = "Troy Denning", firstPublishYear = 2015)
+        )
+
+        val shelves = groupBySeriesShelves(books)
+        assertEquals(listOf("Halo"), shelves.map { it.title })
+        assertEquals("Various", shelves[0].authorSummary)
+        assertEquals(
+            listOf("Halo: First Strike", "Halo: Ghosts of Onyx", "Halo: The Cole Protocol", "Halo: Last Light"),
+            shelves[0].books.map { it.title }
+        )
+    }
 }

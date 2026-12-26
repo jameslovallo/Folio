@@ -76,8 +76,9 @@ object CoverResolver {
         val trimmedTitle = title.trim()
         val cleanAuthor = author.trim().takeIf { it.isNotBlank() && !it.equals("Unknown Author", ignoreCase = true) }
         val cleanIsbn = normalizeIsbn(isbnRaw)
+        val fullTitle = stripParentheticals(trimmedTitle)
         val cleanedTitle = cleanTitleForSearch(trimmedTitle)
-        val targetNorm = normalizeText(trimmedTitle)
+        val targetNorm = normalizeText(fullTitle.ifBlank { trimmedTitle })
         val cleanedNorm = normalizeText(cleanedTitle)
 
         var coverUrl = existingCoverUrl.trim()
@@ -98,9 +99,8 @@ object CoverResolver {
                 )
             }.getOrNull()
             if (grMatch != null) {
-                if (grMatch.series.isNotBlank()) {
-                    // Prefer Goodreads' canonical series naming when ours is blank
-                    if (series.isBlank()) series = grMatch.series
+                if (grMatch.series.isNotBlank() && series.isBlank()) {
+                    series = grMatch.series
                 }
                 if (seriesOrder == null && grMatch.seriesOrder != null) {
                     seriesOrder = grMatch.seriesOrder
@@ -110,6 +110,25 @@ object CoverResolver {
                 }
                 if (pageCount <= 0 && grMatch.pageCount > 0) {
                     pageCount = grMatch.pageCount
+                }
+            }
+        }
+
+        // --- 0b. Wikipedia chronological franchise novel list (resolves large multi-author series like Halo) ---
+        val franchisePrefix = SeriesCatalogClient.extractFranchisePrefix(trimmedTitle)
+        if (franchisePrefix != null && (series.isBlank() || seriesOrder == null || firstYear == null || series.startsWith("$franchisePrefix:", ignoreCase = true))) {
+            val franchiseEntry = runCatching {
+                SeriesCatalogClient.resolveFromFranchiseList(trimmedTitle)
+            }.getOrNull()
+            if (franchiseEntry != null) {
+                if (series.isBlank() || series.startsWith("$franchisePrefix:", ignoreCase = true)) {
+                    series = franchiseEntry.series
+                }
+                if (seriesOrder == null) {
+                    seriesOrder = franchiseEntry.order
+                }
+                if (firstYear == null && franchiseEntry.publishYear != null) {
+                    firstYear = franchiseEntry.publishYear
                 }
             }
         }
@@ -242,6 +261,7 @@ object CoverResolver {
                 if (series.isBlank() && wd.seriesName.isNotBlank()) series = wd.seriesName
                 if (seriesId.isBlank() && wd.seriesId.isNotBlank()) seriesId = wd.seriesId
                 if (seriesOrder == null && wd.seriesOrder != null) seriesOrder = wd.seriesOrder
+                if (firstYear == null && wd.publishYear != null) firstYear = wd.publishYear
             }
             if (coverUrl.isBlank()) {
                 val commonsCover = fetchWikimediaBookCover(cleanedTitle.ifBlank { trimmedTitle }, cleanAuthor)
@@ -549,11 +569,21 @@ object CoverResolver {
         ) cleaned else null
     }
 
-    private fun cleanTitleForSearch(raw: String): String =
+    private fun stripParentheticals(raw: String): String =
         raw.replace(Regex("\\s*\\(.*?\\)\\s*"), " ")
-            .substringBefore(":")
             .replace(Regex("\\s+"), " ")
             .trim()
+
+    private fun cleanTitleForSearch(raw: String): String {
+        val full = stripParentheticals(raw)
+        val beforeColon = full.substringBefore(":").trim()
+        // Keep franchise colon titles intact (e.g. "Halo: First Strike", "Star Wars: Thrawn")
+        return if (beforeColon.isNotBlank() && beforeColon.split(" ").size >= 3) {
+            beforeColon
+        } else {
+            full
+        }
+    }
 
     private fun normalizeText(raw: String): String =
         raw.lowercase(Locale.US)

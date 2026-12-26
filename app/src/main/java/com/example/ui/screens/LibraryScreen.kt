@@ -89,10 +89,16 @@ fun LibraryScreen(
             .sortedByDescending { it.updatedAt }
     }
     val toReadShelves = remember(books) {
-        groupBySeriesShelves(books.filter { it.statusEnum == ReadStatus.TO_READ })
+        groupBySeriesShelves(
+            books = books.filter { it.statusEnum == ReadStatus.TO_READ },
+            libraryContext = books
+        )
     }
     val readShelves = remember(books) {
-        groupBySeriesShelves(books.filter { it.statusEnum == ReadStatus.READ })
+        groupBySeriesShelves(
+            books = books.filter { it.statusEnum == ReadStatus.READ },
+            libraryContext = books
+        )
     }
 
     val primaryShelfTint = MaterialTheme.colorScheme.primaryContainer
@@ -226,38 +232,97 @@ fun LibraryScreen(
  * sorted alphabetically by series title (ignoring leading articles). Standalone books sit on one
  * trailing "Standalone" shelf sorted by author, release year, then title.
  */
-internal fun groupBySeriesShelves(books: List<BookEntity>): List<ShelfGroup> {
+internal fun groupBySeriesShelves(
+    books: List<BookEntity>,
+    libraryContext: List<BookEntity> = books
+): List<ShelfGroup> {
     if (books.isEmpty()) return emptyList()
 
-    val seriesBooks = books.filter { it.series.isNotBlank() || it.seriesId.isNotBlank() }
-    val standaloneBooks = books.filter { it.series.isBlank() && it.seriesId.isBlank() }
+    // Identify parent series & franchise colon prefixes across the full library (e.g. "Halo" across 35 "Halo: ..." books)
+    val knownParentSeries = linkedMapOf<String, String>()
+    libraryContext.forEach { b ->
+        val s = b.series.trim()
+        if (s.isNotEmpty() && !s.contains(':')) {
+            val norm = normalizeSeriesKey(s)
+            if (norm.isNotEmpty()) {
+                knownParentSeries.putIfAbsent(norm, s)
+            }
+        }
+    }
+
+    val colonPrefixCounts = mutableMapOf<String, MutableList<String>>()
+    libraryContext.forEach { b ->
+        val prefix = extractLibraryFranchisePrefix(b.title) ?: return@forEach
+        val norm = normalizeSeriesKey(prefix)
+        if (norm.isNotEmpty()) {
+            colonPrefixCounts.getOrPut(norm) { mutableListOf() }.add(prefix)
+        }
+    }
+    colonPrefixCounts.forEach { (norm, rawPrefixes) ->
+        if (rawPrefixes.size >= 3 && norm !in knownParentSeries) {
+            knownParentSeries[norm] = rawPrefixes
+                .groupingBy { it }
+                .eachCount()
+                .maxByOrNull { it.value }?.key
+                ?: rawPrefixes.first()
+        }
+    }
+
+    fun resolveEffectiveSeries(book: BookEntity): Pair<String, String> {
+        val rawSeries = book.series.trim()
+        val rawId = book.seriesId.trim()
+        if (rawSeries.isNotEmpty()) {
+            // Collapse sub-series like "Halo: The Forerunner Saga" -> "Halo" when "Halo" is a known parent series
+            val seriesPrefix = extractLibraryFranchisePrefix(rawSeries)
+            val normPrefix = seriesPrefix?.let { normalizeSeriesKey(it) }
+            if (normPrefix != null && normPrefix in knownParentSeries) {
+                return knownParentSeries[normPrefix]!! to ""
+            }
+            return rawSeries to rawId
+        }
+        if (rawId.isNotEmpty()) {
+            return rawSeries to rawId
+        }
+        // Group untagged franchise titles like "Halo: Fractures" or "Halo: Parasite's Wake" into their parent shelf
+        val titlePrefix = extractLibraryFranchisePrefix(book.title)
+        val normTitlePrefix = titlePrefix?.let { normalizeSeriesKey(it) }
+        if (normTitlePrefix != null && normTitlePrefix in knownParentSeries) {
+            return knownParentSeries[normTitlePrefix]!! to ""
+        }
+        return "" to ""
+    }
+
+    val resolvedPairs = books.map { book -> book to resolveEffectiveSeries(book) }
+    val seriesEntries = resolvedPairs.filter { (_, pair) -> pair.first.isNotBlank() || pair.second.isNotBlank() }
+    val standaloneBooks = resolvedPairs.filter { (_, pair) -> pair.first.isBlank() && pair.second.isBlank() }.map { it.first }
 
     // Bridge normalized series names to seriesIds so tagged & untagged entries merge into one shelf
     val nameToSeriesId = mutableMapOf<String, String>()
-    seriesBooks.forEach { book ->
-        val normName = normalizeSeriesKey(book.series)
-        val cleanId = book.seriesId.trim().uppercase(Locale.US)
+    seriesEntries.forEach { (_, pair) ->
+        val normName = normalizeSeriesKey(pair.first)
+        val cleanId = pair.second.trim().uppercase(Locale.US)
         if (normName.isNotEmpty() && cleanId.isNotEmpty() && normName !in nameToSeriesId) {
             nameToSeriesId[normName] = cleanId
         }
     }
 
-    val groupedSeries = seriesBooks.groupBy { book ->
-        val cleanId = book.seriesId.trim().uppercase(Locale.US)
-        val normName = normalizeSeriesKey(book.series)
+    val groupedSeries = seriesEntries.groupBy { (_, pair) ->
+        val cleanId = pair.second.trim().uppercase(Locale.US)
+        val normName = normalizeSeriesKey(pair.first)
         when {
             cleanId.isNotEmpty() -> "series_id:$cleanId"
             normName in nameToSeriesId -> "series_id:${nameToSeriesId[normName]}"
             normName.isNotEmpty() -> "series_name:$normName"
-            else -> "series_raw:${book.series.trim().lowercase(Locale.US)}"
+            else -> "series_raw:${pair.first.trim().lowercase(Locale.US)}"
         }
     }
 
     val shelves = mutableListOf<ShelfGroup>()
 
-    groupedSeries.forEach { (seriesKey, groupBooks) ->
-        val displaySeriesLabel = groupBooks
-            .map { it.series.trim() }
+    groupedSeries.forEach { (seriesKey, entries) ->
+        val groupBooks = entries.map { it.first }
+        val displaySeriesLabel = entries
+            .map { it.second.first.trim() }
             .filter { it.isNotEmpty() }
             .groupingBy { it }
             .eachCount()
@@ -343,6 +408,20 @@ private fun normalizeSeriesKey(raw: String): String =
         .replace(Regex("[^a-z0-9\\s]"), "")
         .replace(Regex("\\s+"), " ")
         .trim()
+
+private val LIBRARY_IGNORED_PREFIXES = setOf(
+    "the", "a", "an", "part", "book", "vol", "volume", "chapter", "guide", "study"
+)
+
+private fun extractLibraryFranchisePrefix(raw: String): String? {
+    val colonIdx = raw.indexOf(':')
+    if (colonIdx <= 0) return null
+    val prefix = raw.substring(0, colonIdx).trim()
+    val words = prefix.split(Regex("\\s+")).filter { it.isNotBlank() }
+    if (prefix.length < 3 || words.isEmpty() || words.size > 3) return null
+    if (prefix.lowercase(Locale.US) in LIBRARY_IGNORED_PREFIXES) return null
+    return prefix
+}
 
 private fun normalizeSortTitle(raw: String): String =
     raw.trim()
