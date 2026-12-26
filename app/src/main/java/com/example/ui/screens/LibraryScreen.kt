@@ -1085,10 +1085,9 @@ private fun SeriesBookmarkRibbon(
     } else {
         seriesOrder.toString()
     }
-    // Light capsule colors from the active toolbar pill: warm light gray fill
-    // with dark content, no border.
-    val ribbonFill = Color(0xFFD6D3CE)
-    val ribbonContent = Color(0xFF2A2622)
+    // Saturated container surface with its matching content color, no border.
+    val ribbonFill = MaterialTheme.colorScheme.primaryContainer
+    val ribbonContent = MaterialTheme.colorScheme.onPrimaryContainer
     Box(
         contentAlignment = Alignment.TopCenter,
         modifier = modifier
