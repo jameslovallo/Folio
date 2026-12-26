@@ -506,7 +506,7 @@ fun LibraryScreen(
                     item(key = "section_reading_header") {
                         SectionHeading(
                             title = "Reading",
-                            topPadding = 4.dp
+                            topPadding = 20.dp
                         )
                     }
                     item(key = "shelf_reading") {
