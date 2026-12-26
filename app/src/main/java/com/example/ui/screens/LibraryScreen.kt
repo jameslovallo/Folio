@@ -1,5 +1,10 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -8,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,38 +27,57 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -61,8 +86,14 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.model.BookEntity
+import com.example.data.model.BookFormat
 import com.example.data.model.ReadStatus
+import com.example.data.model.SearchBookResult
+import com.example.ui.SearchUiState
 import com.example.ui.components.BookCoverArt
+import com.example.ui.components.LocalSearchResultCard
+import com.example.ui.components.OnlineSearchResultCard
+import com.example.ui.components.SearchBookPreviewSheet
 import java.util.Locale
 
 internal data class ShelfGroup(
@@ -76,13 +107,38 @@ internal data class ShelfGroup(
 @Composable
 fun LibraryScreen(
     books: List<BookEntity>,
+    isSearchActive: Boolean,
+    searchQuery: String,
+    searchState: SearchUiState,
+    previewDescription: String,
+    isLoadingDescription: Boolean,
+    onOpenSearch: () -> Unit,
+    onCloseSearch: () -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onSubmitSearch: (String?) -> Unit,
+    onLoadWorkDescription: (String) -> Unit,
+    onAddSearchResult: (SearchBookResult, ReadStatus, BookFormat, Boolean) -> Unit,
     onBookClick: (BookEntity) -> Unit,
     onCoverLoadFailed: (BookEntity) -> Unit,
     onAddManualBook: () -> Unit,
     onImportCsv: () -> Unit,
-    onNavigateToDiscover: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val focusManager = LocalFocusManager.current
+    val focusRequester = remember { FocusRequester() }
+    var previewBook by remember { mutableStateOf<SearchBookResult?>(null) }
+
+    BackHandler(enabled = isSearchActive) {
+        focusManager.clearFocus()
+        onCloseSearch()
+    }
+
+    LaunchedEffect(isSearchActive) {
+        if (isSearchActive && searchQuery.isBlank()) {
+            runCatching { focusRequester.requestFocus() }
+        }
+    }
+
     val readingBooks = remember(books) {
         books
             .filter { it.statusEnum == ReadStatus.CURRENTLY_READING }
@@ -101,6 +157,21 @@ fun LibraryScreen(
         )
     }
 
+    val localSearchResults = remember(books, searchQuery, isSearchActive) {
+        if (!isSearchActive || searchQuery.isBlank()) {
+            emptyList()
+        } else {
+            filterLocalSearchBooks(books, searchQuery)
+        }
+    }
+
+    val existingKeys = remember(books) {
+        books.mapNotNull { it.openLibraryKey.takeIf { k -> k.isNotBlank() } }.toSet()
+    }
+    val existingIsbns = remember(books) {
+        books.mapNotNull { it.isbnUid.takeIf { i -> i.isNotBlank() }?.lowercase(Locale.US) }.toSet()
+    }
+
     val unifiedShelfTint = MaterialTheme.colorScheme.secondaryContainer
 
     BoxWithConstraints(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -114,24 +185,317 @@ fun LibraryScreen(
             contentPadding = PaddingValues(bottom = 104.dp)
         ) {
             item(key = "header") {
-                Text(
-                    text = "Folio",
-                    style = MaterialTheme.typography.displayMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(
-                        start = 20.dp,
-                        end = 20.dp,
-                        top = 18.dp,
-                        bottom = 12.dp
-                    )
-                )
+                AnimatedContent(
+                    targetState = isSearchActive,
+                    transitionSpec = { fadeIn() togetherWith fadeOut() },
+                    label = "library_header"
+                ) { searching ->
+                    if (searching) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedTextField(
+                                value = searchQuery,
+                                onValueChange = onSearchQueryChange,
+                                placeholder = { Text(stringResource(R.string.search_hint)) },
+                                leadingIcon = {
+                                    IconButton(
+                                        onClick = {
+                                            focusManager.clearFocus()
+                                            onCloseSearch()
+                                        },
+                                        modifier = Modifier.testTag("library_search_back_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                            contentDescription = stringResource(R.string.cd_back)
+                                        )
+                                    }
+                                },
+                                trailingIcon = {
+                                    if (searchQuery.isNotEmpty()) {
+                                        IconButton(
+                                            onClick = { onSearchQueryChange("") },
+                                            modifier = Modifier.testTag("library_search_clear_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = stringResource(R.string.cd_clear_search)
+                                            )
+                                        }
+                                    }
+                                },
+                                singleLine = true,
+                                shape = CircleShape,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(
+                                    onSearch = {
+                                        focusManager.clearFocus()
+                                        onSubmitSearch(null)
+                                    }
+                                ),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                    unfocusedBorderColor = Color.Transparent
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(focusRequester)
+                                    .testTag("library_search_input")
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    start = 20.dp,
+                                    end = 12.dp,
+                                    top = 18.dp,
+                                    bottom = 12.dp
+                                ),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Folio",
+                                style = MaterialTheme.typography.displayMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            IconButton(
+                                onClick = onOpenSearch,
+                                modifier = Modifier.testTag("library_search_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = stringResource(R.string.action_search_books),
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
-            if (books.isEmpty()) {
+            if (isSearchActive) {
+                if (searchQuery.isBlank() && searchState is SearchUiState.Idle) {
+                    item(key = "search_idle_hint") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 32.dp, vertical = 48.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                modifier = Modifier.size(36.dp)
+                            )
+                            Text(
+                                text = "Search your library or online",
+                                style = MaterialTheme.typography.titleMedium,
+                                textAlign = TextAlign.Center
+                            )
+                            Text(
+                                text = "Find books on your shelves first, then browse Open Library by title, author, series, or ISBN.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                } else {
+                    // 1. Local library results FIRST
+                    if (localSearchResults.isNotEmpty()) {
+                        item(key = "local_results_header") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "In Your Library",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = "${localSearchResults.size} ${if (localSearchResults.size == 1) "book" else "books"}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        items(
+                            items = localSearchResults,
+                            key = { "local_${it.id}" }
+                        ) { book ->
+                            LocalSearchResultCard(
+                                book = book,
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    onBookClick(book)
+                                },
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+
+                    // 2. API / Online results SECOND
+                    item(key = "online_results_header") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    start = 20.dp,
+                                    end = 20.dp,
+                                    top = if (localSearchResults.isNotEmpty()) 16.dp else 6.dp,
+                                    bottom = 6.dp
+                                ),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val heading = if (searchState is SearchUiState.Success && searchState.isSeriesMode) {
+                                "${searchState.query} · Reading Order"
+                            } else {
+                                "Online Results"
+                            }
+                            Text(
+                                text = heading,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (searchState is SearchUiState.Success && searchState.results.isNotEmpty()) {
+                                Text(
+                                    text = "${searchState.results.size} ${if (searchState.results.size == 1) "result" else "results"}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
+                    when (searchState) {
+                        SearchUiState.Idle -> {
+                            item(key = "online_typing_hint") {
+                                Text(
+                                    text = "Type at least 2 characters to search online.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
+                                )
+                            }
+                        }
+
+                        SearchUiState.Loading -> {
+                            item(key = "online_loading") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 20.dp, vertical = 20.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(20.dp),
+                                        strokeWidth = 2.5.dp
+                                    )
+                                    Spacer(Modifier.width(12.dp))
+                                    Text(
+                                        text = "Searching Open Library…",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+
+                        is SearchUiState.Error -> {
+                            item(key = "online_error") {
+                                Card(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 20.dp, vertical = 6.dp),
+                                    shape = RoundedCornerShape(22.dp),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(18.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CloudOff,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onErrorContainer,
+                                            modifier = Modifier.size(28.dp)
+                                        )
+                                        Text(
+                                            text = searchState.message,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onErrorContainer,
+                                            textAlign = TextAlign.Center
+                                        )
+                                        Button(
+                                            onClick = { onSubmitSearch(null) },
+                                            shape = CircleShape
+                                        ) {
+                                            Text("Retry")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        is SearchUiState.Success -> {
+                            if (searchState.results.isEmpty()) {
+                                item(key = "online_no_results") {
+                                    Text(
+                                        text = if (localSearchResults.isEmpty()) {
+                                            "No local or online results for \"${searchState.query}\"."
+                                        } else {
+                                            "No additional online results for \"${searchState.query}\"."
+                                        },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
+                                    )
+                                }
+                            } else {
+                                items(
+                                    items = searchState.results,
+                                    key = { "online_${it.key}_${it.isbn}_${it.seriesOrder}_${it.title}" }
+                                ) { result ->
+                                    val inLibrary = existingKeys.contains(result.key) ||
+                                        (result.isbn.isNotBlank() && existingIsbns.contains(result.isbn.lowercase(Locale.US)))
+                                    OnlineSearchResultCard(
+                                        result = result,
+                                        inLibrary = inLibrary,
+                                        showSeriesOrder = searchState.isSeriesMode,
+                                        onClick = {
+                                            focusManager.clearFocus()
+                                            previewBook = result
+                                        },
+                                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (books.isEmpty()) {
                 item(key = "empty_library") {
                     EmptyLibraryCard(
                         onImportCsv = onImportCsv,
-                        onNavigateToDiscover = onNavigateToDiscover,
+                        onOpenSearch = onOpenSearch,
                         onAddManualBook = onAddManualBook,
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
                     )
@@ -223,6 +587,49 @@ fun LibraryScreen(
             }
         }
     }
+
+    previewBook?.let { selected ->
+        LaunchedEffect(selected.key) {
+            onLoadWorkDescription(selected.key)
+        }
+        SearchBookPreviewSheet(
+            book = selected,
+            description = previewDescription,
+            isLoadingDescription = isLoadingDescription,
+            onDismiss = { previewBook = null },
+            onAdd = { status, format, owned ->
+                onAddSearchResult(selected, status, format, owned)
+                previewBook = null
+            }
+        )
+    }
+}
+
+internal fun filterLocalSearchBooks(books: List<BookEntity>, query: String): List<BookEntity> {
+    val q = query.trim().lowercase(Locale.US)
+    if (q.isEmpty()) return emptyList()
+    return books.filter { book ->
+        book.title.lowercase(Locale.US).contains(q) ||
+            book.authors.lowercase(Locale.US).contains(q) ||
+            book.series.lowercase(Locale.US).contains(q) ||
+            book.isbnUid.lowercase(Locale.US).contains(q) ||
+            book.tags.lowercase(Locale.US).contains(q) ||
+            book.moods.lowercase(Locale.US).contains(q)
+    }.sortedWith(
+        compareBy<BookEntity>(
+            {
+                when {
+                    it.title.lowercase(Locale.US).startsWith(q) -> 0
+                    it.series.lowercase(Locale.US).startsWith(q) -> 1
+                    it.authors.lowercase(Locale.US).contains(q) -> 2
+                    else -> 3
+                }
+            },
+            { it.seriesOrder ?: Double.MAX_VALUE },
+            { it.firstPublishYear ?: Int.MAX_VALUE },
+            { it.title.lowercase(Locale.US) }
+        )
+    )
 }
 
 /**
@@ -615,25 +1022,12 @@ private fun ShelfBookCell(
             modifier = Modifier.fillMaxSize()
         )
         if (showSeriesOrderBadge && book.seriesOrder != null) {
-            val badgeText = if (book.seriesOrder % 1.0 == 0.0) {
-                "#${book.seriesOrder.toInt()}"
-            } else {
-                "#${book.seriesOrder}"
-            }
-            Box(
+            SeriesBookmarkRibbon(
+                seriesOrder = book.seriesOrder,
                 modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(5.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f))
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
-            ) {
-                Text(
-                    text = badgeText,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
+                    .align(Alignment.TopEnd)
+                    .padding(end = 7.dp)
+            )
         }
         if (showProgress && book.pageCount > 0 && book.currentPage > 0) {
             LinearProgressIndicator(
@@ -649,10 +1043,55 @@ private fun ShelfBookCell(
     }
 }
 
+private val BookmarkRibbonShape = GenericShape { size, _ ->
+    val w = size.width
+    val h = size.height
+    val notchDepth = (h * 0.24f).coerceAtMost(w * 0.42f)
+    moveTo(0f, 0f)
+    lineTo(w, 0f)
+    lineTo(w, h)
+    lineTo(w / 2f, h - notchDepth)
+    lineTo(0f, h)
+    close()
+}
+
+@Composable
+private fun SeriesBookmarkRibbon(
+    seriesOrder: Double,
+    modifier: Modifier = Modifier
+) {
+    val label = if (seriesOrder % 1.0 == 0.0) {
+        seriesOrder.toInt().toString()
+    } else {
+        seriesOrder.toString()
+    }
+    Box(
+        contentAlignment = Alignment.TopCenter,
+        modifier = modifier
+            .shadow(
+                elevation = 3.dp,
+                shape = BookmarkRibbonShape,
+                ambientColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.35f),
+                spotColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.40f)
+            )
+            .clip(BookmarkRibbonShape)
+            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.94f))
+            .widthIn(min = 24.dp)
+            .padding(start = 5.dp, end = 5.dp, top = 4.dp, bottom = 10.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onPrimary,
+            maxLines = 1
+        )
+    }
+}
+
 @Composable
 private fun EmptyLibraryCard(
     onImportCsv: () -> Unit,
-    onNavigateToDiscover: () -> Unit,
+    onOpenSearch: () -> Unit,
     onAddManualBook: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -713,12 +1152,12 @@ private fun EmptyLibraryCard(
             }
             Spacer(Modifier.height(10.dp))
             FilledTonalButton(
-                onClick = onNavigateToDiscover,
+                onClick = onOpenSearch,
                 shape = CircleShape,
                 contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("empty_discover_button")
+                    .testTag("empty_search_button")
             ) {
                 Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))

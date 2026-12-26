@@ -13,13 +13,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.BarChart
-import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.LocalLibrary
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.BarChart
-import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.LocalLibrary
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -54,8 +50,6 @@ import com.example.R
 import com.example.data.model.BookEntity
 import com.example.data.model.SearchFilter
 import com.example.ui.screens.BookEditorSheet
-import com.example.ui.screens.DiscoverScreen
-import com.example.ui.screens.InsightsScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.StoryGraphSyncScreen
 import kotlinx.coroutines.Dispatchers
@@ -69,8 +63,6 @@ enum class FolioTab(
     val tag: String
 ) {
     LIBRARY(R.string.nav_library, Icons.Rounded.LocalLibrary, Icons.Outlined.LocalLibrary, "nav_library"),
-    DISCOVER(R.string.nav_discover, Icons.Rounded.Explore, Icons.Outlined.Explore, "nav_discover"),
-    INSIGHTS(R.string.nav_insights, Icons.Rounded.BarChart, Icons.Outlined.BarChart, "nav_insights"),
     SYNC(R.string.nav_sync, Icons.Rounded.Sync, Icons.Outlined.Sync, "nav_sync")
 }
 
@@ -83,7 +75,6 @@ fun FolioApp(viewModel: FolioViewModel) {
     val libraryState by viewModel.libraryState.collectAsStateWithLifecycle()
     val preferences by viewModel.userPreferences.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
-    val searchFilter by viewModel.searchFilter.collectAsStateWithLifecycle()
     val searchState by viewModel.searchState.collectAsStateWithLifecycle()
     val previewDescription by viewModel.previewDescription.collectAsStateWithLifecycle()
     val isLoadingDescription by viewModel.isLoadingDescription.collectAsStateWithLifecycle()
@@ -91,6 +82,7 @@ fun FolioApp(viewModel: FolioViewModel) {
     val matchSearchState by viewModel.matchSearchState.collectAsStateWithLifecycle()
 
     var currentTab by rememberSaveable { mutableStateOf(FolioTab.LIBRARY) }
+    var isSearchActive by rememberSaveable { mutableStateOf(false) }
     var editorVisible by remember { mutableStateOf(false) }
     var editingBookId by remember { mutableStateOf<Long?>(null) }
     val activeEditingBook = remember(editingBookId, libraryState.allBooks) {
@@ -176,7 +168,7 @@ fun FolioApp(viewModel: FolioViewModel) {
         Scaffold(
             snackbarHost = { SnackbarHost(snackbarHostState) },
             floatingActionButton = {
-                if (currentTab == FolioTab.LIBRARY && libraryState.allBooks.isNotEmpty()) {
+                if (currentTab == FolioTab.LIBRARY && !isSearchActive && libraryState.allBooks.isNotEmpty()) {
                     ExtendedFloatingActionButton(
                         onClick = {
                             editingBookId = null
@@ -248,6 +240,21 @@ fun FolioApp(viewModel: FolioViewModel) {
                         when (tab) {
                             FolioTab.LIBRARY -> LibraryScreen(
                                 books = libraryState.allBooks,
+                                isSearchActive = isSearchActive,
+                                searchQuery = searchQuery,
+                                searchState = searchState,
+                                previewDescription = previewDescription,
+                                isLoadingDescription = isLoadingDescription,
+                                onOpenSearch = { isSearchActive = true },
+                                onCloseSearch = {
+                                    isSearchActive = false
+                                    viewModel.onSearchQueryChange("")
+                                    viewModel.setSearchFilter(SearchFilter.ALL)
+                                },
+                                onSearchQueryChange = viewModel::onSearchQueryChange,
+                                onSubmitSearch = viewModel::submitSearch,
+                                onLoadWorkDescription = viewModel::loadWorkDescription,
+                                onAddSearchResult = viewModel::addSearchResult,
                                 onBookClick = { book ->
                                     viewModel.onBookOpened(book)
                                     editingBookId = book.id
@@ -258,37 +265,7 @@ fun FolioApp(viewModel: FolioViewModel) {
                                     editingBookId = null
                                     editorVisible = true
                                 },
-                                onImportCsv = launchImport,
-                                onNavigateToDiscover = { currentTab = FolioTab.DISCOVER }
-                            )
-
-                            FolioTab.DISCOVER -> DiscoverScreen(
-                                query = searchQuery,
-                                filter = searchFilter,
-                                searchState = searchState,
-                                existingBooks = libraryState.allBooks,
-                                previewDescription = previewDescription,
-                                isLoadingDescription = isLoadingDescription,
-                                onQueryChange = viewModel::onSearchQueryChange,
-                                onFilterChange = viewModel::setSearchFilter,
-                                onSubmitSearch = viewModel::submitSearch,
-                                onLoadWorkDescription = viewModel::loadWorkDescription,
-                                onAddResult = viewModel::addSearchResult
-                            )
-
-                            FolioTab.INSIGHTS -> InsightsScreen(
-                                insights = libraryState.insights,
-                                onSelectFilterAndOpenLibrary = { filter ->
-                                    viewModel.setMoodFilter(null)
-                                    viewModel.setLibraryFilter(filter)
-                                    currentTab = FolioTab.LIBRARY
-                                },
-                                onSelectMoodAndOpenLibrary = { mood ->
-                                    viewModel.setMoodFilter(mood)
-                                    currentTab = FolioTab.LIBRARY
-                                },
-                                onImportCsv = launchImport,
-                                onNavigateToDiscover = { currentTab = FolioTab.DISCOVER }
+                                onImportCsv = launchImport
                             )
 
                             FolioTab.SYNC -> StoryGraphSyncScreen(
@@ -342,14 +319,16 @@ fun FolioApp(viewModel: FolioViewModel) {
                 viewModel.clearMatchSearch()
                 editorVisible = false
                 editingBookId = null
-                currentTab = FolioTab.DISCOVER
+                currentTab = FolioTab.LIBRARY
+                isSearchActive = true
                 viewModel.searchDiscover(author, SearchFilter.AUTHOR)
             },
             onExploreSeries = { seriesName, seriesId, authorHint ->
                 viewModel.clearMatchSearch()
                 editorVisible = false
                 editingBookId = null
-                currentTab = FolioTab.DISCOVER
+                currentTab = FolioTab.LIBRARY
+                isSearchActive = true
                 viewModel.searchSeries(seriesName, seriesId, authorHint)
             },
             onAddManualBook = { newBook ->

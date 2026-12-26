@@ -392,10 +392,10 @@ private fun BookDetailContent(
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
-        // Discover links: Author & Series (real API-resolved series only!)
+        // Search links: Author & Series (real API-resolved series only!)
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
-                text = "Explore in Discover",
+                text = "Explore More",
                 style = MaterialTheme.typography.titleSmall
             )
             if (book.primaryAuthor.isNotBlank() && book.primaryAuthor != "Unknown Author") {
