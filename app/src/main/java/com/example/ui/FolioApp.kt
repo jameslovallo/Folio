@@ -88,6 +88,7 @@ fun FolioApp(viewModel: FolioViewModel) {
     val previewDescription by viewModel.previewDescription.collectAsStateWithLifecycle()
     val isLoadingDescription by viewModel.isLoadingDescription.collectAsStateWithLifecycle()
     val lastImportResult by viewModel.lastImportResult.collectAsStateWithLifecycle()
+    val matchSearchState by viewModel.matchSearchState.collectAsStateWithLifecycle()
 
     var currentTab by rememberSaveable { mutableStateOf(FolioTab.LIBRARY) }
     var editorVisible by remember { mutableStateOf(false) }
@@ -314,7 +315,9 @@ fun FolioApp(viewModel: FolioViewModel) {
     if (editorVisible) {
         BookEditorSheet(
             initialBook = activeEditingBook,
+            matchSearchState = matchSearchState,
             onDismiss = {
+                viewModel.clearMatchSearch()
                 editorVisible = false
                 editingBookId = null
             },
@@ -327,13 +330,23 @@ fun FolioApp(viewModel: FolioViewModel) {
             onLookupSeries = { book, onComplete ->
                 viewModel.lookupSeriesForBook(book, onComplete)
             },
+            onSearchMatchCandidates = viewModel::searchMatchCandidates,
+            onClearMatchSearch = viewModel::clearMatchSearch,
+            onApplyMatch = { book, match ->
+                viewModel.applyMatchToBook(book, match)
+            },
+            onSaveSeriesManual = { book, seriesName, seriesOrder ->
+                viewModel.updateBookSeriesManual(book, seriesName, seriesOrder)
+            },
             onExploreAuthor = { author ->
+                viewModel.clearMatchSearch()
                 editorVisible = false
                 editingBookId = null
                 currentTab = FolioTab.DISCOVER
                 viewModel.searchDiscover(author, SearchFilter.AUTHOR)
             },
             onExploreSeries = { seriesName, seriesId, authorHint ->
+                viewModel.clearMatchSearch()
                 editorVisible = false
                 editingBookId = null
                 currentTab = FolioTab.DISCOVER
@@ -347,6 +360,7 @@ fun FolioApp(viewModel: FolioViewModel) {
             },
             onDelete = if (activeEditingBook != null) {
                 { target ->
+                    viewModel.clearMatchSearch()
                     viewModel.deleteBook(target)
                     editorVisible = false
                     editingBookId = null

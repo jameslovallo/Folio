@@ -360,6 +360,84 @@ class FolioRepository(
     }
 
     /**
+     * Searches both Goodreads public catalog (for series + #N order + sharp covers) and Open Library
+     * (for earliest publish year + openLibraryKey) to let the user pick a better match for a book.
+     */
+    suspend fun searchMatchCandidates(query: String): Result<List<SearchBookResult>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val trimmed = query.trim()
+            if (trimmed.isEmpty()) return@runCatching emptyList()
+
+            val grResults = runCatching {
+                com.example.data.remote.SeriesCatalogClient.searchGoodreadsCandidates(trimmed, limit = 10)
+                    .mapIndexed { idx, item ->
+                        SearchBookResult(
+                            key = "goodreads_match_$idx:${item.title}:${item.author}",
+                            title = item.title,
+                            authors = item.author.ifBlank { "Unknown Author" },
+                            firstPublishYear = null,
+                            isbn = "",
+                            coverId = null,
+                            pageCount = item.pageCount,
+                            subjects = emptyList(),
+                            series = item.series,
+                            seriesId = "",
+                            seriesOrder = item.seriesOrder,
+                            directCoverUrl = item.coverUrl
+                        )
+                    }
+            }.getOrDefault(emptyList())
+
+            val olResults = runCatching {
+                openLibraryService.searchBooks(query = trimmed, limit = 10)
+                    .docs
+                    .filter { it.title.isNotBlank() }
+                    .map { it.toSearchBookResult() }
+            }.getOrDefault(emptyList())
+
+            grResults + olResults
+        }
+    }
+
+    suspend fun applyMatchToBook(book: BookEntity, match: SearchBookResult): BookEntity? = withContext(Dispatchers.IO) {
+        val current = bookDao.getBookById(book.id) ?: return@withContext null
+        val isOpenLibKey = match.key.startsWith("/works/")
+        val updated = current.copy(
+            coverUrl = match.coverUrl.ifBlank { current.coverUrl },
+            series = match.series.trim(),
+            seriesId = match.seriesId.trim(),
+            seriesOrder = match.seriesOrder,
+            firstPublishYear = match.firstPublishYear ?: current.firstPublishYear,
+            pageCount = if (match.pageCount > 0) match.pageCount else current.pageCount,
+            openLibraryKey = if (isOpenLibKey) match.key else current.openLibraryKey,
+            isbnUid = current.isbnUid.ifBlank { match.isbn }
+        )
+        bookDao.updateBook(updated)
+        updated
+    }
+
+    suspend fun updateBookSeriesManual(
+        book: BookEntity,
+        seriesName: String,
+        seriesOrder: Double?
+    ): BookEntity? = withContext(Dispatchers.IO) {
+        val current = bookDao.getBookById(book.id) ?: return@withContext null
+        val cleanSeries = seriesName.trim()
+        val seriesChanged = !cleanSeries.equals(current.series.trim(), ignoreCase = true)
+        val updated = current.copy(
+            series = cleanSeries,
+            seriesId = when {
+                cleanSeries.isBlank() -> ""
+                seriesChanged -> ""
+                else -> current.seriesId
+            },
+            seriesOrder = if (cleanSeries.isBlank()) null else seriesOrder
+        )
+        bookDao.updateBook(updated)
+        updated
+    }
+
+    /**
      * Fetches books in a series ordered by reading sequence:
      * 1) Wikidata P527 parts sorted by P1545 ordinal / publication year, batch-enriched in 1 Open Library query.
      * 2) Fallback to Open Library search sorted chronologically by first_publish_year ascending.

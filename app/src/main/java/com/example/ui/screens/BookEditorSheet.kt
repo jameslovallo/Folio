@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -8,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -15,13 +18,20 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FindReplace
 import androidx.compose.material.icons.rounded.PersonSearch
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -36,6 +46,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -47,28 +58,44 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.BookEntity
 import com.example.data.model.ReadStatus
+import com.example.data.model.SearchBookResult
+import com.example.ui.SearchUiState
 import com.example.ui.components.BookCoverArt
 import com.example.ui.components.ExpressiveWavyProgressBar
+
+private enum class BookSheetMode {
+    DETAIL,
+    FIND_MATCH,
+    EDIT_SERIES
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BookEditorSheet(
     initialBook: BookEntity?,
+    matchSearchState: SearchUiState,
     onDismiss: () -> Unit,
     onStatusChange: (BookEntity, ReadStatus) -> Unit,
     onProgressChange: (BookEntity, Int) -> Unit,
     onLookupSeries: (BookEntity, (String, String) -> Unit) -> Unit,
+    onSearchMatchCandidates: (String) -> Unit,
+    onClearMatchSearch: () -> Unit,
+    onApplyMatch: (BookEntity, SearchBookResult) -> Unit,
+    onSaveSeriesManual: (BookEntity, String, Double?) -> Unit,
     onExploreAuthor: (String) -> Unit,
     onExploreSeries: (seriesName: String, seriesId: String, authorHint: String) -> Unit,
     onAddManualBook: (BookEntity) -> Unit,
     onDelete: ((BookEntity) -> Unit)?
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var mode by remember(initialBook?.id) { mutableStateOf(BookSheetMode.DETAIL) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -81,16 +108,53 @@ fun BookEditorSheet(
                 onAdd = onAddManualBook
             )
         } else {
-            BookDetailContent(
-                book = initialBook,
-                onDismiss = onDismiss,
-                onStatusChange = { status -> onStatusChange(initialBook, status) },
-                onProgressChange = { delta -> onProgressChange(initialBook, delta) },
-                onLookupSeries = onLookupSeries,
-                onExploreAuthor = onExploreAuthor,
-                onExploreSeries = onExploreSeries,
-                onDelete = onDelete?.let { deleteFn -> { deleteFn(initialBook) } }
-            )
+            when (mode) {
+                BookSheetMode.DETAIL -> BookDetailContent(
+                    book = initialBook,
+                    onDismiss = onDismiss,
+                    onStatusChange = { status -> onStatusChange(initialBook, status) },
+                    onProgressChange = { delta -> onProgressChange(initialBook, delta) },
+                    onLookupSeries = onLookupSeries,
+                    onOpenFindMatch = {
+                        onSearchMatchCandidates(
+                            listOf(initialBook.title, initialBook.primaryAuthor.takeIf { it != "Unknown Author" }.orEmpty())
+                                .filter { it.isNotBlank() }
+                                .joinToString(" ")
+                        )
+                        mode = BookSheetMode.FIND_MATCH
+                    },
+                    onOpenEditSeries = { mode = BookSheetMode.EDIT_SERIES },
+                    onExploreAuthor = onExploreAuthor,
+                    onExploreSeries = onExploreSeries,
+                    onDelete = onDelete?.let { deleteFn -> { deleteFn(initialBook) } }
+                )
+
+                BookSheetMode.FIND_MATCH -> FindMatchContent(
+                    book = initialBook,
+                    searchState = matchSearchState,
+                    onBack = {
+                        onClearMatchSearch()
+                        mode = BookSheetMode.DETAIL
+                    },
+                    onDismiss = onDismiss,
+                    onSearch = onSearchMatchCandidates,
+                    onPickMatch = { match ->
+                        onApplyMatch(initialBook, match)
+                        onClearMatchSearch()
+                        mode = BookSheetMode.DETAIL
+                    }
+                )
+
+                BookSheetMode.EDIT_SERIES -> EditSeriesContent(
+                    book = initialBook,
+                    onBack = { mode = BookSheetMode.DETAIL },
+                    onDismiss = onDismiss,
+                    onSave = { seriesName, seriesOrder ->
+                        onSaveSeriesManual(initialBook, seriesName, seriesOrder)
+                        mode = BookSheetMode.DETAIL
+                    }
+                )
+            }
         }
     }
 }
@@ -103,6 +167,8 @@ private fun BookDetailContent(
     onStatusChange: (ReadStatus) -> Unit,
     onProgressChange: (Int) -> Unit,
     onLookupSeries: (BookEntity, (String, String) -> Unit) -> Unit,
+    onOpenFindMatch: () -> Unit,
+    onOpenEditSeries: () -> Unit,
     onExploreAuthor: (String) -> Unit,
     onExploreSeries: (String, String, String) -> Unit,
     onDelete: (() -> Unit)?
@@ -187,13 +253,21 @@ private fun BookDetailContent(
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.primary
                 )
-                if (effectiveSeries.isNotBlank()) {
+                val seriesBadge = buildString {
+                    if (effectiveSeries.isNotBlank()) {
+                        append(effectiveSeries)
+                        book.seriesOrder?.let { n ->
+                            append(if (n % 1.0 == 0.0) " · #${n.toInt()}" else " · #$n")
+                        }
+                    }
+                }
+                if (seriesBadge.isNotBlank()) {
                     Surface(
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.75f)
                     ) {
                         Text(
-                            text = effectiveSeries,
+                            text = seriesBadge,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -279,6 +353,45 @@ private fun BookDetailContent(
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
+        // Fix Match & Manual Series Controls
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "Series & Match",
+                style = MaterialTheme.typography.titleSmall
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onOpenFindMatch,
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("find_better_match_button")
+                ) {
+                    Icon(Icons.Rounded.FindReplace, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Find Match", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                OutlinedButton(
+                    onClick = onOpenEditSeries,
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("edit_series_button")
+                ) {
+                    Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Edit Series", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
         // Discover links: Author & Series (real API-resolved series only!)
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
@@ -343,6 +456,343 @@ private fun BookDetailContent(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun FindMatchContent(
+    book: BookEntity,
+    searchState: SearchUiState,
+    onBack: () -> Unit,
+    onDismiss: () -> Unit,
+    onSearch: (String) -> Unit,
+    onPickMatch: (SearchBookResult) -> Unit
+) {
+    var query by remember(book.id) {
+        mutableStateOf(
+            listOf(book.title, book.primaryAuthor.takeIf { it != "Unknown Author" }.orEmpty())
+                .filter { it.isNotBlank() }
+                .joinToString(" ")
+        )
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .navigationBarsPadding()
+            .padding(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack, modifier = Modifier.testTag("match_back_button")) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                }
+                Text(
+                    text = "Find a Better Match",
+                    style = MaterialTheme.typography.titleLarge
+                )
+            }
+            IconButton(onClick = onDismiss) {
+                Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.cd_close))
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                label = { Text("Title, author, or ISBN") },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { onSearch(query) }),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("match_search_input")
+            )
+            FilledTonalButton(
+                onClick = { onSearch(query) },
+                enabled = query.trim().isNotEmpty(),
+                shape = CircleShape,
+                modifier = Modifier
+                    .height(52.dp)
+                    .testTag("match_search_button")
+            ) {
+                Icon(Icons.Rounded.Search, contentDescription = "Search matches")
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 180.dp, max = 420.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            when (searchState) {
+                SearchUiState.Idle -> {
+                    Text(
+                        text = "Search by title, author, or ISBN to pick the right cover, series, and reading order.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 24.dp)
+                    )
+                }
+
+                SearchUiState.Loading -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 36.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator()
+                    }
+                }
+
+                is SearchUiState.Error -> {
+                    Text(
+                        text = searchState.message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(vertical = 24.dp)
+                    )
+                }
+
+                is SearchUiState.Success -> {
+                    if (searchState.results.isEmpty()) {
+                        Text(
+                            text = "No matching editions found. Try a shorter title or ISBN.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 24.dp)
+                        )
+                    } else {
+                        searchState.results.forEachIndexed { idx, candidate ->
+                            MatchCandidateRow(
+                                candidate = candidate,
+                                onClick = { onPickMatch(candidate) },
+                                modifier = Modifier.testTag("match_candidate_$idx")
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MatchCandidateRow(
+    candidate: SearchBookResult,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            BookCoverArt(
+                title = candidate.title,
+                author = candidate.authors,
+                coverUrl = candidate.coverUrl,
+                cornerRadius = 8.dp,
+                modifier = Modifier
+                    .width(46.dp)
+                    .height(68.dp)
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    text = candidate.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = candidate.authors.ifBlank { "Unknown Author" },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val seriesText = if (candidate.series.isNotBlank()) {
+                    val ord = candidate.seriesOrder?.let { n ->
+                        if (n % 1.0 == 0.0) " · #${n.toInt()}" else " · #$n"
+                    }.orEmpty()
+                    "${candidate.series}$ord"
+                } else {
+                    "Standalone"
+                }
+                val extra = listOfNotNull(
+                    candidate.firstPublishYear?.toString(),
+                    candidate.pageCount.takeIf { it > 0 }?.let { "$it pp." }
+                ).joinToString(" · ")
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = if (candidate.series.isNotBlank()) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHighest
+                        }
+                    ) {
+                        Text(
+                            text = seriesText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (candidate.series.isNotBlank()) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
+                    if (extra.isNotEmpty()) {
+                        Text(
+                            text = extra,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditSeriesContent(
+    book: BookEntity,
+    onBack: () -> Unit,
+    onDismiss: () -> Unit,
+    onSave: (seriesName: String, seriesOrder: Double?) -> Unit
+) {
+    var seriesName by remember(book.id, book.series) { mutableStateOf(book.series) }
+    var orderText by remember(book.id, book.seriesOrder) {
+        mutableStateOf(
+            book.seriesOrder?.let { n ->
+                if (n % 1.0 == 0.0) n.toInt().toString() else n.toString()
+            }.orEmpty()
+        )
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .navigationBarsPadding()
+            .padding(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack, modifier = Modifier.testTag("series_back_button")) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                }
+                Text(
+                    text = "Edit Series",
+                    style = MaterialTheme.typography.titleLarge
+                )
+            }
+            IconButton(onClick = onDismiss) {
+                Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.cd_close))
+            }
+        }
+
+        Text(
+            text = book.title,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+
+        OutlinedTextField(
+            value = seriesName,
+            onValueChange = { seriesName = it },
+            label = { Text("Series Name (blank = Standalone)") },
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("series_name_input")
+        )
+
+        OutlinedTextField(
+            value = orderText,
+            onValueChange = { input ->
+                if (input.isEmpty() || input.matches(Regex("^\\d*\\.?\\d*$"))) {
+                    orderText = input
+                }
+            },
+            label = { Text("Book # in Series (e.g., 1, 2.5)") },
+            singleLine = true,
+            enabled = seriesName.isNotBlank(),
+            shape = RoundedCornerShape(16.dp),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("series_order_input")
+        )
+
+        if (book.series.isNotBlank() || seriesName.isNotBlank()) {
+            TextButton(
+                onClick = {
+                    seriesName = ""
+                    orderText = ""
+                },
+                modifier = Modifier.testTag("clear_series_button")
+            ) {
+                Text("Mark as Standalone")
+            }
+        }
+
+        Button(
+            onClick = {
+                val parsedOrder = if (seriesName.isBlank()) null else orderText.trim().toDoubleOrNull()
+                onSave(seriesName.trim(), parsedOrder)
+            },
+            shape = CircleShape,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp)
+                .testTag("save_series_button")
+        ) {
+            Text("Save Series")
         }
     }
 }

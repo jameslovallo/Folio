@@ -90,10 +90,14 @@ class FolioViewModel(
     private val _lastImportResult = MutableStateFlow<CsvImportResult?>(null)
     val lastImportResult: StateFlow<CsvImportResult?> = _lastImportResult.asStateFlow()
 
+    private val _matchSearchState = MutableStateFlow<SearchUiState>(SearchUiState.Idle)
+    val matchSearchState: StateFlow<SearchUiState> = _matchSearchState.asStateFlow()
+
     private val _events = MutableSharedFlow<UiEvent>()
     val events = _events.asSharedFlow()
 
     private var searchJob: Job? = null
+    private var matchSearchJob: Job? = null
     private var coverEnrichJob: Job? = null
     private val attemptedCoverIds = mutableSetOf<Long>()
     private val failedCoverRetryIds = mutableSetOf<Long>()
@@ -292,6 +296,70 @@ class FolioViewModel(
             repository.markBookOpened(book.id)
             if (book.coverUrl.isBlank() || book.series.isBlank() || book.seriesOrder == null) {
                 repository.enrichBookMetadata(book, allowWikidataFallback = true)
+            }
+        }
+    }
+
+    fun searchMatchCandidates(query: String) {
+        val trimmed = query.trim()
+        matchSearchJob?.cancel()
+        if (trimmed.isEmpty()) {
+            _matchSearchState.value = SearchUiState.Idle
+            return
+        }
+        matchSearchJob = viewModelScope.launch {
+            _matchSearchState.value = SearchUiState.Loading
+            val result = repository.searchMatchCandidates(trimmed)
+            _matchSearchState.value = result.fold(
+                onSuccess = { list -> SearchUiState.Success(list, trimmed) },
+                onFailure = { err ->
+                    SearchUiState.Error(
+                        err.localizedMessage?.takeIf { it.isNotBlank() }
+                            ?: "Couldn't load matches. Check your connection and try again."
+                    )
+                }
+            )
+        }
+    }
+
+    fun clearMatchSearch() {
+        matchSearchJob?.cancel()
+        _matchSearchState.value = SearchUiState.Idle
+    }
+
+    fun applyMatchToBook(book: BookEntity, match: SearchBookResult) {
+        viewModelScope.launch {
+            val updated = repository.applyMatchToBook(book, match)
+            if (updated != null && updated.effectiveCoverUrl.isNotBlank()) {
+                FolioImageLoader.prefetchCovers(listOf(updated.effectiveCoverUrl), maxCount = 1)
+            }
+            if (updated != null) {
+                val label = if (updated.series.isNotBlank()) {
+                    val ord = updated.seriesOrder?.let { n ->
+                        if (n % 1.0 == 0.0) " #${n.toInt()}" else " #$n"
+                    }.orEmpty()
+                    "${updated.series}$ord"
+                } else {
+                    "Standalone"
+                }
+                _events.emit(UiEvent.Snackbar("Updated match ($label)"))
+            }
+        }
+    }
+
+    fun updateBookSeriesManual(book: BookEntity, seriesName: String, seriesOrder: Double?) {
+        viewModelScope.launch {
+            val updated = repository.updateBookSeriesManual(book, seriesName, seriesOrder)
+            if (updated != null) {
+                val msg = if (updated.series.isBlank()) {
+                    "Moved \"${updated.title}\" to Standalone"
+                } else {
+                    val ord = updated.seriesOrder?.let { n ->
+                        if (n % 1.0 == 0.0) " #${n.toInt()}" else " #$n"
+                    }.orEmpty()
+                    "Saved series: ${updated.series}$ord"
+                }
+                _events.emit(UiEvent.Snackbar(msg))
             }
         }
     }

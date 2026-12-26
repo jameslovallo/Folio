@@ -206,10 +206,12 @@ data class SearchBookResult(
     val description: String = "",
     val series: String = "",
     val seriesId: String = "",
-    val seriesOrder: Double? = null
+    val seriesOrder: Double? = null,
+    val directCoverUrl: String = ""
 ) {
     val coverUrl: String
         get() {
+            if (directCoverUrl.isNotBlank()) return directCoverUrl
             val cleanIsbn = isbn.trim().replace("-", "").replace(" ", "")
             return when {
                 coverId != null -> "https://covers.openlibrary.org/b/id/$coverId-M.jpg?default=false"
@@ -220,6 +222,7 @@ data class SearchBookResult(
 
     val largeCoverUrl: String
         get() {
+            if (directCoverUrl.isNotBlank()) return directCoverUrl
             val cleanIsbn = isbn.trim().replace("-", "").replace(" ", "")
             return when {
                 coverId != null -> "https://covers.openlibrary.org/b/id/$coverId-L.jpg?default=false"

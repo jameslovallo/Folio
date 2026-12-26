@@ -104,6 +104,55 @@ object SeriesCatalogClient {
         return null
     }
 
+    /**
+     * Returns multiple Goodreads candidate matches for an interactive "Find a better match" picker,
+     * preserving series name, #N/#N.5 ordinal, page count, and high-res cover URL.
+     */
+    fun searchGoodreadsCandidates(query: String, limit: Int = 12): List<CatalogBookMatch> {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return emptyList()
+
+        val url = "https://www.goodreads.com/book/auto_complete".toHttpUrl().newBuilder()
+            .addQueryParameter("format", "json")
+            .addQueryParameter("q", trimmed)
+            .build()
+            .toString()
+
+        val request = Request.Builder().url(url).get().build()
+        val arr = runCatching {
+            client.newCall(request).execute().use { res ->
+                if (!res.isSuccessful) return@use null
+                val body = res.body?.string() ?: return@use null
+                JSONArray(body)
+            }
+        }.getOrNull() ?: return emptyList()
+
+        val results = mutableListOf<CatalogBookMatch>()
+        for (i in 0 until arr.length()) {
+            if (results.size >= limit) break
+            val item = arr.optJSONObject(i) ?: continue
+            val rawTitle = item.optString("title").trim()
+            if (rawTitle.isBlank()) continue
+            val bareTitle = item.optString("bookTitleBare").trim().ifBlank { rawTitle }
+            val candAuthor = item.optJSONObject("author")?.optString("name")?.trim().orEmpty()
+            val pages = item.optInt("numPages", 0).coerceAtLeast(0)
+            val rawImg = item.optString("imageUrl").trim()
+            val (seriesName, seriesOrder) = parseSeriesFromTitle(rawTitle)
+
+            results.add(
+                CatalogBookMatch(
+                    title = bareTitle,
+                    author = candAuthor,
+                    series = seriesName,
+                    seriesOrder = seriesOrder,
+                    coverUrl = upgradeGoodreadsCoverUrl(rawImg),
+                    pageCount = pages
+                )
+            )
+        }
+        return results
+    }
+
     private fun queryGoodreads(
         query: String,
         targetTitle: String,
