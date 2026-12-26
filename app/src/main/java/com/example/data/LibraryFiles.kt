@@ -3,6 +3,7 @@ package com.example.data
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.documentfile.provider.DocumentFile
 import com.example.data.model.AttachmentKinds
 import com.example.data.model.BookEntity
 import java.io.File
@@ -88,6 +89,60 @@ object LibraryFiles {
             counter++
         }
         return relativePath(book, "$base-${System.currentTimeMillis()}$ext")
+    }
+
+    fun isAudioName(name: String): Boolean {
+        val lower = name.lowercase()
+        return lower.endsWith(".mp3") || lower.endsWith(".m4b") || lower.endsWith(".m4a") ||
+            lower.endsWith(".aac") || lower.endsWith(".ogg") || lower.endsWith(".opus") ||
+            lower.endsWith(".flac") || lower.endsWith(".wav")
+    }
+
+    /** Sorts file names in natural order, so track 2 comes before track 10. */
+    val naturalNameOrder: Comparator<String> = Comparator { a, b -> naturalCompareNames(a, b) }
+
+    private fun naturalCompareNames(a: String, b: String): Int {
+        val aParts = Regex("\\d+|\\D+").findAll(a).map { it.value }.toList()
+        val bParts = Regex("\\d+|\\D+").findAll(b).map { it.value }.toList()
+        val count = minOf(aParts.size, bParts.size)
+        for (i in 0 until count) {
+            val x = aParts[i]
+            val y = bParts[i]
+            val cmp = if (x[0].isDigit() && y[0].isDigit()) {
+                (x.toLongOrNull() ?: 0L).compareTo(y.toLongOrNull() ?: 0L)
+            } else {
+                x.lowercase().compareTo(y.lowercase())
+            }
+            if (cmp != 0) return cmp
+        }
+        if (aParts.size != bParts.size) return aParts.size.compareTo(bParts.size)
+        return a.compareTo(b)
+    }
+
+    /** Copies every audio file in a picked folder into the book's title folder. */
+    fun importAudioFolder(
+        context: Context,
+        treeUri: Uri,
+        book: BookEntity
+    ): List<Triple<String, String, String>> {
+        val tree = runCatching { DocumentFile.fromTreeUri(context, treeUri) }.getOrNull() ?: return emptyList()
+        val audioDocs = tree.listFiles()
+            .filter { doc -> doc.isFile && (doc.name?.let { isAudioName(it) } == true) }
+            .sortedWith(compareBy(naturalNameOrder) { it.name ?: "" })
+        val imported = mutableListOf<Triple<String, String, String>>()
+        for (doc in audioDocs) {
+            val name = doc.name ?: continue
+            val relPath = uniqueRelativePath(context, book, name)
+            val dest = fileFor(context, relPath)
+            val ok = runCatching {
+                dest.parentFile?.mkdirs()
+                val input = context.contentResolver.openInputStream(doc.uri) ?: return@runCatching false
+                input.use { src -> dest.outputStream().use { dst -> src.copyTo(dst) } }
+                true
+            }.getOrDefault(false)
+            if (ok) imported.add(Triple(relPath, name, AttachmentKinds.AUDIO))
+        }
+        return imported
     }
 
     /** Copies the picked document into the library folder tree. Returns (relativePath, displayName, kind). */

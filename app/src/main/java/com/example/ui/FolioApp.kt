@@ -45,6 +45,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import com.example.data.EpubParser
+import com.example.data.LibraryFiles
 import com.example.data.model.AttachmentEntity
 import com.example.data.model.AttachmentKinds
 import com.example.data.model.SearchFilter
@@ -124,6 +125,8 @@ fun FolioApp(viewModel: FolioViewModel) {
     LaunchedEffect(mediaController) {
         val controller = mediaController ?: return@LaunchedEffect
         var tick = 0
+        var lastMediaId: Long? = null
+        var lastDurationMs = 0L
         while (true) {
             val mediaId = controller.currentMediaItem?.mediaId?.toLongOrNull()
             val playing = controller.isPlaying
@@ -133,10 +136,18 @@ fun FolioApp(viewModel: FolioViewModel) {
             positionMs = pos
             durationMs = dur
             if (mediaId != null) {
+                if (lastMediaId != null && lastMediaId != mediaId) {
+                    // The previous track finished and the next one started.
+                    viewModel.updateAudioProgress(lastMediaId, lastDurationMs, lastDurationMs)
+                }
+                lastMediaId = mediaId
+                lastDurationMs = dur
                 nowPlayingAttachmentId = mediaId
                 if (tick % 10 == 0 && (playing || pos > 0L)) {
                     viewModel.updateAudioProgress(mediaId, pos, dur)
                 }
+            } else {
+                lastMediaId = null
             }
             tick++
             delay(500)
@@ -161,30 +172,72 @@ fun FolioApp(viewModel: FolioViewModel) {
             }
             return
         }
+        // All audio files attached to the same book play as one continuous book,
+        // in natural file name order.
+        val tracks = allAttachments
+            .filter { it.bookId == attachment.bookId && it.isAudio }
+            .sortedWith(compareBy(LibraryFiles.naturalNameOrder) { it.displayName })
+            .filter { viewModel.attachmentFile(it).exists() }
+            .ifEmpty { listOf(attachment) }
+        val startIndex = tracks.indexOfFirst { it.id == attachment.id }.coerceAtLeast(0)
+        val startTrack = tracks[startIndex]
         val book = libraryState.allBooks.find { it.id == attachment.bookId }
         val title = book?.title ?: attachment.displayName
         val subtitle = book?.authors?.takeIf { it.isNotBlank() } ?: book?.primaryAuthor.orEmpty()
-        val item = MediaItem.Builder()
-            .setMediaId(attachment.id.toString())
-            .setUri(Uri.fromFile(file))
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle(title)
-                    .setArtist(subtitle)
-                    .build()
-            )
-            .build()
-        controller.setMediaItem(item)
+        val items = tracks.map { track ->
+            MediaItem.Builder()
+                .setMediaId(track.id.toString())
+                .setUri(Uri.fromFile(viewModel.attachmentFile(track)))
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle(title)
+                        .setArtist(subtitle)
+                        .build()
+                )
+                .build()
+        }
+        controller.setMediaItems(items, startIndex, startTrack.positionMs.coerceAtLeast(0L))
         controller.prepare()
-        if (attachment.positionMs > 0L) controller.seekTo(attachment.positionMs)
         controller.play()
         currentAudioTitle = title
         currentAudioSubtitle = subtitle
-        nowPlayingAttachmentId = attachment.id
-        positionMs = attachment.positionMs
-        durationMs = attachment.durationMs
+        nowPlayingAttachmentId = startTrack.id
+        positionMs = startTrack.positionMs
+        durationMs = startTrack.durationMs
         showFullPlayer = true
         setVolumeBoost(false)
+    }
+
+    fun resumeAudioAttachment(bookId: Long): AttachmentEntity? {
+        val tracks = allAttachments
+            .filter { it.bookId == bookId && it.isAudio }
+            .sortedWith(compareBy(LibraryFiles.naturalNameOrder) { it.displayName })
+        if (tracks.isEmpty()) return null
+        return tracks.lastOrNull { it.positionMs > 0L && (it.durationMs <= 0L || it.positionMs < it.durationMs) }
+            ?: tracks.first()
+    }
+
+    fun seekWithinBook(deltaMs: Long) {
+        val controller = mediaController ?: return
+        val dur = controller.duration.takeIf { it > 0L } ?: Long.MAX_VALUE
+        val target = controller.currentPosition.coerceAtLeast(0L) + deltaMs
+        when {
+            target < 0L -> {
+                if (controller.hasPreviousMediaItem()) {
+                    val prevIndex = controller.currentMediaItemIndex - 1
+                    val prevDur = controller.getMediaItemAt(prevIndex).localConfiguration?.durationMs ?: 0L
+                    val pos = if (prevDur > 0L) (prevDur + target).coerceAtLeast(0L) else 0L
+                    controller.seekTo(prevIndex, pos)
+                } else {
+                    controller.seekTo(0L)
+                }
+            }
+            target > dur && controller.hasNextMediaItem() -> {
+                controller.seekTo(controller.currentMediaItemIndex + 1, (target - dur).coerceAtLeast(0L))
+            }
+            else -> controller.seekTo(target.coerceAtMost(dur))
+        }
+        positionMs = controller.currentPosition.coerceAtLeast(0L)
     }
 
     fun closePlayer() {
@@ -207,11 +260,12 @@ fun FolioApp(viewModel: FolioViewModel) {
         durationMs = 0L
     }
 
-    fun openAttachment(attachment: AttachmentEntity) {
+    fun openAttachment(attachment: AttachmentEntity, resumeAudio: Boolean = false) {
         editorVisible = false
         editingBookId = null
         if (attachment.isAudio) {
-            startAudio(attachment)
+            val target = if (resumeAudio) resumeAudioAttachment(attachment.bookId) ?: attachment else attachment
+            startAudio(target)
         } else {
             val book = libraryState.allBooks.find { it.id == attachment.bookId }
             val title = book?.title ?: attachment.displayName
@@ -280,6 +334,18 @@ fun FolioApp(viewModel: FolioViewModel) {
         if (uri != null && bookId != null) {
             val book = libraryState.allBooks.find { it.id == bookId }
             if (book != null) viewModel.attachFile(book, pendingAttachKind, uri)
+        }
+    }
+
+    var pendingAudioFolderBookId by remember { mutableStateOf<Long?>(null) }
+    val attachAudioFolderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        val bookId = pendingAudioFolderBookId
+        pendingAudioFolderBookId = null
+        if (uri != null && bookId != null) {
+            val book = libraryState.allBooks.find { it.id == bookId }
+            if (book != null) viewModel.attachAudioFolder(book, uri)
         }
     }
 
@@ -394,7 +460,7 @@ fun FolioApp(viewModel: FolioViewModel) {
                                 viewModel.onBookOpened(book)
                                 val attachment = allAttachments.firstOrNull { it.bookId == book.id }
                                 if (attachment != null) {
-                                    openAttachment(attachment)
+                                    openAttachment(attachment, resumeAudio = true)
                                 } else {
                                     editingBookId = book.id
                                     editorVisible = true
@@ -453,21 +519,8 @@ fun FolioApp(viewModel: FolioViewModel) {
                         if (controller.isPlaying) controller.pause() else controller.play()
                     }
                 },
-                onSeekBack = {
-                    val controller = mediaController
-                    if (controller != null) {
-                        controller.seekTo((positionMs - 15_000L).coerceAtLeast(0L))
-                        positionMs = controller.currentPosition.coerceAtLeast(0L)
-                    }
-                },
-                onSeekForward = {
-                    val controller = mediaController
-                    if (controller != null) {
-                        val limit = if (durationMs > 0L) durationMs else Long.MAX_VALUE
-                        controller.seekTo((positionMs + 30_000L).coerceAtMost(limit))
-                        positionMs = controller.currentPosition.coerceAtLeast(0L)
-                    }
-                },
+                onSeekBack = { seekWithinBook(-15_000L) },
+                onSeekForward = { seekWithinBook(30_000L) },
                 onSeekTo = { target -> mediaController?.seekTo(target.coerceAtLeast(0L)) },
                 onToggleBoost = { setVolumeBoost(!boostEnabled) },
                 onCollapse = {
@@ -552,6 +605,10 @@ fun FolioApp(viewModel: FolioViewModel) {
                 pendingAttachKind = kind
                 pendingAttachBookId = book.id
                 attachFileLauncher.launch(arrayOf("*/*"))
+            },
+            onAttachAudioFolder = { book ->
+                pendingAudioFolderBookId = book.id
+                attachAudioFolderLauncher.launch(null)
             },
             onRemoveAttachment = { attachment -> viewModel.removeAttachment(attachment) },
             onOpenAttachment = { attachment -> openAttachment(attachment) },

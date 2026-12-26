@@ -14,7 +14,10 @@ import okhttp3.Credentials
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okio.BufferedSink
+import okio.source
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -45,12 +48,16 @@ class LibrarySyncManager(
                     val tree = localTree(preferences) ?: return@runCatching SyncResult(false, "Local sync folder is not available")
                     val books = bookDao.getAllBooksSnapshot()
                     val attachments = attachmentDao.getAllSnapshot()
-                    writeLocal(tree, listOf(MANIFEST_NAME), payload(books, attachments).toString().toByteArray(Charsets.UTF_8))
+                    writeLocalBytes(tree, listOf(MANIFEST_NAME), payload(books, attachments).toString().toByteArray(Charsets.UTF_8))
                     var uploadedFiles = 0
                     for (attachment in attachments) {
                         val file = LibraryFiles.fileFor(context, attachment.relativePath)
                         if (!file.exists()) continue
-                        writeLocal(tree, attachment.relativePath.split('/'), file.readBytes())
+                        file.inputStream().use { input ->
+                            openLocalOutput(tree, attachment.relativePath.split('/')).use { output ->
+                                input.copyTo(output)
+                            }
+                        }
                         uploadedFiles++
                     }
                     SyncResult(true, "Synced ${books.size} books and $uploadedFiles files to local folder")
@@ -61,15 +68,15 @@ class LibrarySyncManager(
                     }
                     val books = bookDao.getAllBooksSnapshot()
                     val attachments = attachmentDao.getAllSnapshot()
-                    webdavPut(preferences, MANIFEST_NAME, payload(books, attachments).toString().toByteArray(Charsets.UTF_8), "application/json")
+                    webdavPutBytes(preferences, MANIFEST_NAME, payload(books, attachments).toString().toByteArray(Charsets.UTF_8), "application/json")
                     var uploadedFiles = 0
                     for (attachment in attachments) {
                         val file = LibraryFiles.fileFor(context, attachment.relativePath)
                         if (!file.exists()) continue
-                        webdavPut(
+                        webdavPutFile(
                             preferences,
                             attachment.relativePath,
-                            file.readBytes(),
+                            file,
                             LibraryFiles.mimeForName(attachment.displayName, attachment.kind)
                         )
                         uploadedFiles++
@@ -95,7 +102,7 @@ class LibrarySyncManager(
                     if (preferences.remoteUrl.isBlank()) {
                         return@runCatching SyncResult(false, "Remote folder is not configured")
                     }
-                    webdavGet(preferences, MANIFEST_NAME)
+                                                webdavGetBytes(preferences, MANIFEST_NAME)
                 }
                 else -> return@runCatching SyncResult(false, "Choose a local or remote sync folder first")
             }
@@ -137,16 +144,12 @@ class LibrarySyncManager(
                 if (incoming.relativePath.isBlank()) continue
                 val restoring = LibraryFiles.fileFor(context, incoming.relativePath)
                 if (!restoring.exists()) {
-                    val bytes = if (preferences.syncMode == "local" && tree != null) {
-                        findLocalFile(tree, incoming.relativePath.split('/'))?.let { readLocalBytes(it) }
+                    val restored = if (preferences.syncMode == "local" && tree != null) {
+                        findLocalFile(tree, incoming.relativePath.split('/'))?.let { copyLocalToFile(it, restoring) } ?: false
                     } else {
-                        runCatching { webdavGet(preferences, incoming.relativePath) }.getOrNull()
+                        runCatching { webdavDownloadToFile(preferences, incoming.relativePath, restoring) }.getOrDefault(false)
                     }
-                    if (bytes != null) {
-                        restoring.parentFile?.mkdirs()
-                        restoring.writeBytes(bytes)
-                        filesRestored++
-                    }
+                    if (restored) filesRestored++
                 }
                 val existing = attachmentDao.findByBookAndName(mappedBookId, incoming.displayName)
                 if (existing != null) {
@@ -178,8 +181,8 @@ class LibrarySyncManager(
         }.getOrNull()
     }
 
-    private fun writeLocal(root: DocumentFile, segments: List<String>, bytes: ByteArray) {
-        if (segments.isEmpty()) return
+    private fun openLocalOutput(root: DocumentFile, segments: List<String>): java.io.OutputStream {
+        if (segments.isEmpty()) throw IllegalStateException("Invalid file path")
         var dir = root
         for (segment in segments.dropLast(1)) {
             val existing = dir.findFile(segment)
@@ -192,9 +195,21 @@ class LibrarySyncManager(
         val fileName = segments.last()
         val doc = dir.findFile(fileName) ?: dir.createFile("application/octet-stream", fileName)
             ?: throw IllegalStateException("Could not create file $fileName")
-        val stream = context.contentResolver.openOutputStream(doc.uri, "wt")
+        return context.contentResolver.openOutputStream(doc.uri, "wt")
             ?: throw IllegalStateException("Could not open $fileName for writing")
-        stream.use { it.write(bytes) }
+    }
+
+    private fun writeLocalBytes(root: DocumentFile, segments: List<String>, bytes: ByteArray) {
+        openLocalOutput(root, segments).use { it.write(bytes) }
+    }
+
+    private fun copyLocalToFile(doc: DocumentFile, dest: File): Boolean {
+        val input = context.contentResolver.openInputStream(doc.uri) ?: return false
+        input.use { src ->
+            dest.parentFile?.mkdirs()
+            dest.outputStream().use { dst -> src.copyTo(dst) }
+        }
+        return true
     }
 
     private fun findLocalFile(root: DocumentFile, segments: List<String>): DocumentFile? {
@@ -235,7 +250,7 @@ class LibrarySyncManager(
         }
     }
 
-    private fun webdavPut(preferences: UserPreferences, relativePath: String, bytes: ByteArray, mime: String) {
+    private fun webdavPutBytes(preferences: UserPreferences, relativePath: String, bytes: ByteArray, mime: String) {
         ensureRemoteDirs(preferences, relativePath.substringBeforeLast('/', ""))
         val request = Request.Builder()
             .url(remoteUrl(preferences, relativePath))
@@ -249,7 +264,47 @@ class LibrarySyncManager(
         }
     }
 
-    private fun webdavGet(preferences: UserPreferences, relativePath: String): ByteArray {
+    private fun webdavPutFile(preferences: UserPreferences, relativePath: String, file: File, mime: String) {
+        ensureRemoteDirs(preferences, relativePath.substringBeforeLast('/', ""))
+        val body = object : RequestBody() {
+            override fun contentType() = mime.toMediaType()
+            override fun contentLength(): Long = file.length()
+            override fun writeTo(sink: BufferedSink) {
+                file.inputStream().use { input -> sink.writeAll(input.source()) }
+            }
+        }
+        val request = Request.Builder()
+            .url(remoteUrl(preferences, relativePath))
+            .put(body)
+            .apply { authHeader(preferences)?.let { header("Authorization", it) } }
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                throw IllegalStateException("Remote upload failed (${response.code}) for $relativePath")
+            }
+        }
+    }
+
+    private fun webdavDownloadToFile(preferences: UserPreferences, relativePath: String, dest: File): Boolean {
+        val request = Request.Builder()
+            .url(remoteUrl(preferences, relativePath))
+            .get()
+            .apply { authHeader(preferences)?.let { header("Authorization", it) } }
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                throw IllegalStateException("Remote download failed (${response.code}) for $relativePath")
+            }
+            val body = response.body ?: return true
+            dest.parentFile?.mkdirs()
+            body.byteStream().use { input ->
+                dest.outputStream().use { output -> input.copyTo(output) }
+            }
+            return true
+        }
+    }
+
+    private fun webdavGetBytes(preferences: UserPreferences, relativePath: String): ByteArray {
         val request = Request.Builder()
             .url(remoteUrl(preferences, relativePath))
             .get()

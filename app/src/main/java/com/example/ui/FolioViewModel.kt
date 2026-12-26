@@ -601,6 +601,18 @@ class FolioViewModel(
         }
     }
 
+    fun attachAudioFolder(book: BookEntity, treeUri: Uri) {
+        viewModelScope.launch {
+            val added = runCatching { repository.addAudioFolder(book, treeUri) }.getOrNull().orEmpty()
+            val message = when {
+                added.isEmpty() -> "No audio files found in that folder"
+                added.size == 1 -> "Attached \"${added.first().displayName}\""
+                else -> "Attached ${added.size} audio files"
+            }
+            _events.emit(UiEvent.Snackbar(message))
+        }
+    }
+
     fun removeAttachment(attachment: AttachmentEntity) {
         viewModelScope.launch {
             repository.removeAttachment(attachment)

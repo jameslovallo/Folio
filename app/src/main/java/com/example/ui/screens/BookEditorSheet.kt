@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FindReplace
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.PersonSearch
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
@@ -98,6 +99,7 @@ fun BookEditorSheet(
     onExploreSeries: (seriesName: String, seriesId: String, authorHint: String) -> Unit,
     onAddManualBook: (BookEntity) -> Unit,
     onAttachFile: (BookEntity, String) -> Unit,
+    onAttachAudioFolder: (BookEntity) -> Unit,
     onRemoveAttachment: (AttachmentEntity) -> Unit,
     onOpenAttachment: (AttachmentEntity) -> Unit,
     onDelete: ((BookEntity) -> Unit)?
@@ -122,6 +124,7 @@ fun BookEditorSheet(
                     attachments = attachments,
                     onAttachEpub = { onAttachFile(initialBook, AttachmentKinds.EPUB) },
                     onAttachAudio = { onAttachFile(initialBook, AttachmentKinds.AUDIO) },
+                    onAttachAudioFolder = { onAttachAudioFolder(initialBook) },
                     onRemoveAttachment = onRemoveAttachment,
                     onOpenAttachment = onOpenAttachment,
                     onDismiss = onDismiss,
@@ -179,6 +182,7 @@ private fun BookDetailContent(
     attachments: List<AttachmentEntity>,
     onAttachEpub: () -> Unit,
     onAttachAudio: () -> Unit,
+    onAttachAudioFolder: () -> Unit,
     onRemoveAttachment: (AttachmentEntity) -> Unit,
     onOpenAttachment: (AttachmentEntity) -> Unit,
     onDismiss: () -> Unit,
@@ -506,6 +510,18 @@ private fun BookDetailContent(
                     Spacer(Modifier.width(6.dp))
                     Text("Attach Audio", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+            }
+            OutlinedButton(
+                onClick = onAttachAudioFolder,
+                shape = CircleShape,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("attach_audio_folder_button")
+            ) {
+                Icon(Icons.Rounded.Folder, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Attach Audio Folder", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
 

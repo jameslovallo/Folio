@@ -90,6 +90,28 @@ class FolioRepository(
         entity.copy(id = id)
     }
 
+    suspend fun addAudioFolder(
+        book: BookEntity,
+        treeUri: Uri
+    ): List<AttachmentEntity> = withContext(Dispatchers.IO) {
+        if (book.id == 0L) return@withContext emptyList()
+        val imported = LibraryFiles.importAudioFolder(filesContext, treeUri, book)
+        val added = mutableListOf<AttachmentEntity>()
+        for ((relativePath, displayName, kind) in imported) {
+            val entity = AttachmentEntity(
+                bookId = book.id,
+                kind = kind,
+                displayName = displayName,
+                relativePath = relativePath,
+                mimeType = LibraryFiles.mimeForName(displayName, kind),
+                addedAt = System.currentTimeMillis()
+            )
+            val id = attachmentDao.insert(entity)
+            added.add(entity.copy(id = id))
+        }
+        added
+    }
+
     suspend fun removeAttachment(attachment: AttachmentEntity) {
         attachmentDao.delete(attachment)
         val file = LibraryFiles.fileFor(filesContext, attachment.relativePath)
