@@ -1,6 +1,9 @@
 package com.example.ui
 
+import android.content.ComponentName
 import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -26,22 +29,40 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionToken
+import com.example.data.EpubParser
+import com.example.data.model.AttachmentEntity
+import com.example.data.model.AttachmentKinds
 import com.example.data.model.SearchFilter
+import com.example.playback.PlaybackService
+import com.example.ui.components.FullPlayerOverlay
+import com.example.ui.components.MiniPlayerBar
 import com.example.ui.screens.BookEditorSheet
+import com.example.ui.screens.EpubReaderScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.StoryGraphSyncScreen
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -53,6 +74,8 @@ fun FolioApp(viewModel: FolioViewModel) {
 
     val libraryState by viewModel.libraryState.collectAsStateWithLifecycle()
     val preferences by viewModel.userPreferences.collectAsStateWithLifecycle()
+    val allAttachments by viewModel.allAttachments.collectAsStateWithLifecycle()
+    val isSyncing by viewModel.isSyncing.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val searchState by viewModel.searchState.collectAsStateWithLifecycle()
     val previewDescription by viewModel.previewDescription.collectAsStateWithLifecycle()
@@ -66,6 +89,151 @@ fun FolioApp(viewModel: FolioViewModel) {
     var editingBookId by remember { mutableStateOf<Long?>(null) }
     val activeEditingBook = remember(editingBookId, libraryState.allBooks) {
         editingBookId?.let { id -> libraryState.allBooks.find { it.id == id } }
+    }
+    val editingAttachments = remember(allAttachments, editingBookId) {
+        editingBookId?.let { id -> allAttachments.filter { it.bookId == id } }.orEmpty()
+    }
+
+    // Reader state
+    var epubReaderAttachment by remember { mutableStateOf<AttachmentEntity?>(null) }
+    var epubReaderPages by remember { mutableStateOf<List<String>>(emptyList()) }
+    var epubReaderTitle by remember { mutableStateOf("") }
+
+    // Player state
+    val sessionToken = remember {
+        SessionToken(context, ComponentName(context, PlaybackService::class.java))
+    }
+    var mediaController by remember { mutableStateOf<MediaController?>(null) }
+    var nowPlayingAttachmentId by remember { mutableStateOf<Long?>(null) }
+    var currentAudioTitle by remember { mutableStateOf("") }
+    var currentAudioSubtitle by remember { mutableStateOf("") }
+    var isPlaying by remember { mutableStateOf(false) }
+    var positionMs by remember { mutableStateOf(0L) }
+    var durationMs by remember { mutableStateOf(0L) }
+    var boostEnabled by remember { mutableStateOf(false) }
+    var showFullPlayer by remember { mutableStateOf(false) }
+
+    DisposableEffect(Unit) {
+        val future = MediaController.Builder(context, sessionToken).buildAsync()
+        future.addListener(
+            {
+                runCatching { mediaController = future.get() }
+            },
+            ContextCompat.getMainExecutor(context)
+        )
+        onDispose {
+            runCatching { mediaController?.release() }
+            runCatching { MediaController.releaseFuture(future) }
+        }
+    }
+
+    LaunchedEffect(mediaController) {
+        val controller = mediaController ?: return@LaunchedEffect
+        var tick = 0
+        while (true) {
+            val mediaId = controller.currentMediaItem?.mediaId?.toLongOrNull()
+            val playing = controller.isPlaying
+            val pos = controller.currentPosition.coerceAtLeast(0L)
+            val dur = controller.duration.takeIf { it > 0L } ?: 0L
+            isPlaying = playing
+            positionMs = pos
+            durationMs = dur
+            if (mediaId != null) {
+                nowPlayingAttachmentId = mediaId
+                if (tick % 10 == 0 && (playing || pos > 0L)) {
+                    viewModel.updateAudioProgress(mediaId, pos, dur)
+                }
+            }
+            tick++
+            delay(500)
+        }
+    }
+
+    fun setVolumeBoost(enabled: Boolean) {
+        boostEnabled = enabled
+        val args = Bundle().apply { putBoolean(PlaybackService.EXTRA_BOOST_ENABLED, enabled) }
+        mediaController?.sendCustomCommand(
+            SessionCommand(PlaybackService.COMMAND_VOLUME_BOOST, Bundle.EMPTY),
+            args
+        )
+    }
+
+    fun startAudio(attachment: AttachmentEntity) {
+        val controller = mediaController
+        val file = viewModel.attachmentFile(attachment)
+        if (controller == null || !file.exists()) {
+            scope.launch {
+                snackbarHostState.showSnackbar("Could not open ${attachment.displayName}")
+            }
+            return
+        }
+        val book = libraryState.allBooks.find { it.id == attachment.bookId }
+        val title = book?.title ?: attachment.displayName
+        val subtitle = book?.authors?.takeIf { it.isNotBlank() } ?: book?.primaryAuthor.orEmpty()
+        val item = MediaItem.Builder()
+            .setMediaId(attachment.id.toString())
+            .setUri(Uri.fromFile(file))
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(title)
+                    .setArtist(subtitle)
+                    .build()
+            )
+            .build()
+        controller.setMediaItem(item)
+        controller.prepare()
+        if (attachment.positionMs > 0L) controller.seekTo(attachment.positionMs)
+        controller.play()
+        currentAudioTitle = title
+        currentAudioSubtitle = subtitle
+        nowPlayingAttachmentId = attachment.id
+        positionMs = attachment.positionMs
+        durationMs = attachment.durationMs
+        showFullPlayer = true
+        setVolumeBoost(false)
+    }
+
+    fun closePlayer() {
+        val controller = mediaController
+        val id = nowPlayingAttachmentId
+        if (controller != null && id != null) {
+            viewModel.updateAudioProgress(
+                id,
+                controller.currentPosition.coerceAtLeast(0L),
+                controller.duration.takeIf { it > 0L } ?: durationMs
+            )
+            controller.stop()
+            controller.clearMediaItems()
+        }
+        setVolumeBoost(false)
+        showFullPlayer = false
+        nowPlayingAttachmentId = null
+        isPlaying = false
+        positionMs = 0L
+        durationMs = 0L
+    }
+
+    fun openAttachment(attachment: AttachmentEntity) {
+        editorVisible = false
+        editingBookId = null
+        if (attachment.isAudio) {
+            startAudio(attachment)
+        } else {
+            val book = libraryState.allBooks.find { it.id == attachment.bookId }
+            val title = book?.title ?: attachment.displayName
+            scope.launch {
+                val pages = withContext(Dispatchers.IO) {
+                    EpubParser.parse(viewModel.attachmentFile(attachment))
+                }
+                if (pages.isEmpty()) {
+                    snackbarHostState.showSnackbar("Could not read ${attachment.displayName}")
+                } else {
+                    epubReaderTitle = title
+                    epubReaderPages = pages
+                    epubReaderAttachment = attachment
+                }
+            }
+        }
     }
 
     // Zero-permission SAF launchers for StoryGraph CSV import & export
@@ -104,6 +272,34 @@ fun FolioApp(viewModel: FolioViewModel) {
                     if (ok) "Exported StoryGraph CSV successfully" else "Failed to save CSV file"
                 )
             }
+        }
+    }
+
+    // Attach book files (EPUB / audiobook) from device storage
+    var pendingAttachBookId by remember { mutableStateOf<Long?>(null) }
+    var pendingAttachKind by remember { mutableStateOf(AttachmentKinds.EPUB) }
+    val attachFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        val bookId = pendingAttachBookId
+        pendingAttachBookId = null
+        if (uri != null && bookId != null) {
+            val book = libraryState.allBooks.find { it.id == bookId }
+            if (book != null) viewModel.attachFile(book, pendingAttachKind, uri)
+        }
+    }
+
+    val localFolderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+            }
+            viewModel.setLocalSyncFolder(uri.toString())
         }
     }
 
@@ -186,8 +382,15 @@ fun FolioApp(viewModel: FolioViewModel) {
                             onExportCsvFile = launchExport,
                             onShareCsv = viewModel::shareExportCsv,
                             onDismissImportResult = viewModel::dismissImportResult,
-                            onDynamicColorChange = viewModel::setDynamicColor,
-                            onThemeModeChange = viewModel::setThemeMode,
+                            syncMode = preferences.syncMode,
+                            localTreeUri = preferences.localTreeUri,
+                            remoteUrl = preferences.remoteUrl,
+                            lastLibrarySync = preferences.lastLibrarySync,
+                            isSyncing = isSyncing,
+                            onPickLocalFolder = { localFolderLauncher.launch(null) },
+                            onSaveRemote = { url, user, pass -> viewModel.setRemoteSync(url, user, pass) },
+                            onPushLibrary = viewModel::pushLibrary,
+                            onPullLibrary = viewModel::pullLibrary,
                             onClearLibrary = viewModel::clearLibrary,
                             onClose = { showAccount = false }
                         )
@@ -224,6 +427,88 @@ fun FolioApp(viewModel: FolioViewModel) {
                         )
                     }
                 }
+
+                // Bottom session bar for the current audiobook
+                if (nowPlayingAttachmentId != null && !showFullPlayer && epubReaderAttachment == null) {
+                    MiniPlayerBar(
+                        title = currentAudioTitle,
+                        subtitle = currentAudioSubtitle,
+                        isPlaying = isPlaying,
+                        progress = if (durationMs > 0L) positionMs.toFloat() / durationMs.toFloat() else 0f,
+                        onTogglePlay = {
+                            val controller = mediaController
+                            if (controller != null) {
+                                if (controller.isPlaying) controller.pause() else controller.play()
+                            }
+                        },
+                        onExpand = { showFullPlayer = true },
+                        onClose = { closePlayer() },
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    )
+                }
+            }
+        }
+
+        // Expanded full player
+        if (showFullPlayer && nowPlayingAttachmentId != null) {
+            FullPlayerOverlay(
+                title = currentAudioTitle,
+                subtitle = currentAudioSubtitle,
+                isPlaying = isPlaying,
+                positionMs = positionMs,
+                durationMs = durationMs,
+                boostEnabled = boostEnabled,
+                onTogglePlay = {
+                    val controller = mediaController
+                    if (controller != null) {
+                        if (controller.isPlaying) controller.pause() else controller.play()
+                    }
+                },
+                onSeekBack = {
+                    val controller = mediaController
+                    if (controller != null) {
+                        controller.seekTo((positionMs - 15_000L).coerceAtLeast(0L))
+                        positionMs = controller.currentPosition.coerceAtLeast(0L)
+                    }
+                },
+                onSeekForward = {
+                    val controller = mediaController
+                    if (controller != null) {
+                        val limit = if (durationMs > 0L) durationMs else Long.MAX_VALUE
+                        controller.seekTo((positionMs + 30_000L).coerceAtMost(limit))
+                        positionMs = controller.currentPosition.coerceAtLeast(0L)
+                    }
+                },
+                onSeekTo = { target -> mediaController?.seekTo(target.coerceAtLeast(0L)) },
+                onToggleBoost = { setVolumeBoost(!boostEnabled) },
+                onCollapse = {
+                    val controller = mediaController
+                    val id = nowPlayingAttachmentId
+                    if (controller != null && id != null) {
+                        viewModel.updateAudioProgress(
+                            id,
+                            controller.currentPosition.coerceAtLeast(0L),
+                            controller.duration.takeIf { it > 0L } ?: durationMs
+                        )
+                    }
+                    showFullPlayer = false
+                }
+            )
+        }
+
+        // EPUB reader
+        epubReaderAttachment?.let { attachment ->
+            key(attachment.id) {
+                EpubReaderScreen(
+                    title = epubReaderTitle,
+                    pages = epubReaderPages,
+                    initialPage = attachment.epubPage,
+                    onPageChanged = { page -> viewModel.updateEpubPage(attachment.id, page) },
+                    onClose = { epubReaderAttachment = null }
+                )
             }
         }
     }
@@ -231,6 +516,7 @@ fun FolioApp(viewModel: FolioViewModel) {
     if (editorVisible) {
         BookEditorSheet(
             initialBook = activeEditingBook,
+            attachments = editingAttachments,
             matchSearchState = matchSearchState,
             onDismiss = {
                 viewModel.clearMatchSearch()
@@ -276,6 +562,13 @@ fun FolioApp(viewModel: FolioViewModel) {
                     editingBookId = null
                 }
             },
+            onAttachFile = { book, kind ->
+                pendingAttachKind = kind
+                pendingAttachBookId = book.id
+                attachFileLauncher.launch(arrayOf("*/*"))
+            },
+            onRemoveAttachment = { attachment -> viewModel.removeAttachment(attachment) },
+            onOpenAttachment = { attachment -> openAttachment(attachment) },
             onDelete = if (activeEditingBook != null) {
                 { target ->
                     viewModel.clearMatchSearch()

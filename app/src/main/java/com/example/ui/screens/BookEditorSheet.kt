@@ -24,7 +24,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FindReplace
@@ -63,6 +65,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.model.AttachmentEntity
+import com.example.data.model.AttachmentKinds
 import com.example.data.model.BookEntity
 import com.example.data.model.ReadStatus
 import com.example.data.model.SearchBookResult
@@ -80,6 +84,7 @@ private enum class BookSheetMode {
 @Composable
 fun BookEditorSheet(
     initialBook: BookEntity?,
+    attachments: List<AttachmentEntity>,
     matchSearchState: SearchUiState,
     onDismiss: () -> Unit,
     onStatusChange: (BookEntity, ReadStatus) -> Unit,
@@ -92,6 +97,9 @@ fun BookEditorSheet(
     onExploreAuthor: (String) -> Unit,
     onExploreSeries: (seriesName: String, seriesId: String, authorHint: String) -> Unit,
     onAddManualBook: (BookEntity) -> Unit,
+    onAttachFile: (BookEntity, String) -> Unit,
+    onRemoveAttachment: (AttachmentEntity) -> Unit,
+    onOpenAttachment: (AttachmentEntity) -> Unit,
     onDelete: ((BookEntity) -> Unit)?
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -111,6 +119,11 @@ fun BookEditorSheet(
             when (mode) {
                 BookSheetMode.DETAIL -> BookDetailContent(
                     book = initialBook,
+                    attachments = attachments,
+                    onAttachEpub = { onAttachFile(initialBook, AttachmentKinds.EPUB) },
+                    onAttachAudio = { onAttachFile(initialBook, AttachmentKinds.AUDIO) },
+                    onRemoveAttachment = onRemoveAttachment,
+                    onOpenAttachment = onOpenAttachment,
                     onDismiss = onDismiss,
                     onStatusChange = { status -> onStatusChange(initialBook, status) },
                     onProgressChange = { delta -> onProgressChange(initialBook, delta) },
@@ -163,6 +176,11 @@ fun BookEditorSheet(
 @Composable
 private fun BookDetailContent(
     book: BookEntity,
+    attachments: List<AttachmentEntity>,
+    onAttachEpub: () -> Unit,
+    onAttachAudio: () -> Unit,
+    onRemoveAttachment: (AttachmentEntity) -> Unit,
+    onOpenAttachment: (AttachmentEntity) -> Unit,
     onDismiss: () -> Unit,
     onStatusChange: (ReadStatus) -> Unit,
     onProgressChange: (Int) -> Unit,
@@ -386,6 +404,107 @@ private fun BookDetailContent(
                     Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Edit Series", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+        // Attached files: EPUB and audiobook files
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(text = "Book Files", style = MaterialTheme.typography.titleSmall)
+            if (attachments.isEmpty()) {
+                Text(
+                    text = "Attach an EPUB or audiobook file. Files are stored by author, series, and title in your library folder.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                attachments.forEach { attachment ->
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (attachment.isAudio) {
+                                    Icons.Rounded.Headphones
+                                } else {
+                                    Icons.AutoMirrored.Rounded.MenuBook
+                                },
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = attachment.displayName,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                val progressLabel = if (attachment.isAudio) {
+                                    if (attachment.positionMs > 0L) {
+                                        "Audiobook · ${(attachment.positionMs / 60000L).coerceAtLeast(1L)} min in"
+                                    } else {
+                                        "Audiobook"
+                                    }
+                                } else {
+                                    if (attachment.epubPage > 0) "EPUB · page ${attachment.epubPage + 1}" else "EPUB"
+                                }
+                                Text(
+                                    text = progressLabel,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            TextButton(onClick = { onOpenAttachment(attachment) }) {
+                                Text(if (attachment.isAudio) "Play" else "Read")
+                            }
+                            IconButton(onClick = { onRemoveAttachment(attachment) }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = "Remove file",
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                FilledTonalButton(
+                    onClick = onAttachEpub,
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("attach_epub_button")
+                ) {
+                    Icon(Icons.Rounded.AttachFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Attach EPUB", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                OutlinedButton(
+                    onClick = onAttachAudio,
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("attach_audio_button")
+                ) {
+                    Icon(Icons.Rounded.Headphones, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Attach Audio", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

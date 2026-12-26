@@ -1,11 +1,13 @@
 package com.example.ui
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.FolioImageLoader
 import com.example.data.FolioRepository
 import com.example.data.local.UserPreferences
+import com.example.data.model.AttachmentEntity
 import com.example.data.model.BookEntity
 import com.example.data.model.BookFormat
 import com.example.data.model.CsvImportResult
@@ -15,7 +17,6 @@ import com.example.data.model.ReadStatus
 import com.example.data.model.SearchBookResult
 import com.example.data.model.SearchFilter
 import com.example.data.model.SortOption
-import com.example.data.model.ThemeMode
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -32,6 +33,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import java.io.File
 import java.util.Locale
 
 sealed interface SearchUiState {
@@ -108,6 +110,15 @@ class FolioViewModel(
         started = SharingStarted.Eagerly,
         initialValue = UserPreferences()
     )
+
+    val allAttachments: StateFlow<List<AttachmentEntity>> = repository.allAttachments.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = emptyList()
+    )
+
+    private val _isSyncing = MutableStateFlow(false)
+    val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
 
     init {
         viewModelScope.launch {
@@ -577,13 +588,71 @@ class FolioViewModel(
         }
     }
 
-    // Appearance preferences
-    fun setDynamicColor(enabled: Boolean) {
-        viewModelScope.launch { repository.setDynamicColor(enabled) }
+    // Attached files, reader & player progress
+    fun attachFile(book: BookEntity, kind: String, uri: Uri) {
+        viewModelScope.launch {
+            val added = runCatching { repository.addAttachment(book, kind, uri) }.getOrNull()
+            val message = if (added != null) {
+                "Attached \"${added.displayName}\""
+            } else {
+                "Could not attach that file"
+            }
+            _events.emit(UiEvent.Snackbar(message))
+        }
     }
 
-    fun setThemeMode(mode: ThemeMode) {
-        viewModelScope.launch { repository.setThemeMode(mode) }
+    fun removeAttachment(attachment: AttachmentEntity) {
+        viewModelScope.launch {
+            repository.removeAttachment(attachment)
+            _events.emit(UiEvent.Snackbar("Removed \"${attachment.displayName}\""))
+        }
+    }
+
+    fun attachmentFile(attachment: AttachmentEntity): File = repository.attachmentFile(attachment)
+
+    fun updateAudioProgress(attachmentId: Long, positionMs: Long, durationMs: Long) {
+        viewModelScope.launch {
+            repository.updateAudioProgress(attachmentId, positionMs, durationMs)
+        }
+    }
+
+    fun updateEpubPage(attachmentId: Long, page: Int) {
+        viewModelScope.launch {
+            repository.updateEpubPage(attachmentId, page)
+        }
+    }
+
+    // Library folder sync
+    fun setLocalSyncFolder(treeUri: String) {
+        viewModelScope.launch {
+            repository.setLocalSyncFolder(treeUri)
+            _events.emit(UiEvent.Snackbar(if (treeUri.isBlank()) "Local sync folder cleared" else "Local sync folder set"))
+        }
+    }
+
+    fun setRemoteSync(url: String, user: String, pass: String) {
+        viewModelScope.launch {
+            repository.setRemoteSync(url, user, pass)
+            _events.emit(UiEvent.Snackbar(if (url.isBlank()) "Remote folder cleared" else "Remote folder saved"))
+        }
+    }
+
+    fun pushLibrary() {
+        viewModelScope.launch {
+            _isSyncing.value = true
+            val result = runCatching { repository.pushLibraryToFolder() }.getOrNull()
+            _isSyncing.value = false
+            _events.emit(UiEvent.Snackbar(result?.message ?: "Sync failed"))
+        }
+    }
+
+    fun pullLibrary() {
+        viewModelScope.launch {
+            _isSyncing.value = true
+            val result = runCatching { repository.pullLibraryFromFolder() }.getOrNull()
+            _isSyncing.value = false
+            _events.emit(UiEvent.Snackbar(result?.message ?: "Restore failed"))
+        }
     }
 
     class Factory(private val repository: FolioRepository) : ViewModelProvider.Factory {

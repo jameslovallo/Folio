@@ -1,9 +1,13 @@
 package com.example.data
 
+import android.content.Context
+import android.net.Uri
+import com.example.data.local.AttachmentDao
 import com.example.data.local.BookDao
 import com.example.data.local.PreferencesRepository
 import com.example.data.local.StoryGraphCsvCodec
 import com.example.data.local.UserPreferences
+import com.example.data.model.AttachmentEntity
 import com.example.data.model.BookEntity
 import com.example.data.model.BookFormat
 import com.example.data.model.BookPace
@@ -14,14 +18,15 @@ import com.example.data.model.RatingBucket
 import com.example.data.model.ReadStatus
 import com.example.data.model.SearchBookResult
 import com.example.data.model.SearchFilter
-import com.example.data.model.ThemeMode
 import com.example.data.remote.CoverResolver
 import com.example.data.remote.OpenLibraryClient
 import com.example.data.remote.OpenLibraryService
 import com.example.data.remote.WikidataSeriesClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -29,10 +34,16 @@ import java.util.Locale
 class FolioRepository(
     private val bookDao: BookDao,
     private val preferencesRepository: PreferencesRepository,
+    private val attachmentDao: AttachmentDao,
+    appContext: Context,
     private val openLibraryService: OpenLibraryService = OpenLibraryClient.service
 ) {
+    private val filesContext: Context = appContext.applicationContext
+    private val syncManager = LibrarySyncManager(filesContext, bookDao, attachmentDao)
+
     val allBooks: Flow<List<BookEntity>> = bookDao.observeAllBooks()
     val userPreferences: Flow<UserPreferences> = preferencesRepository.userPreferences
+    val allAttachments: Flow<List<AttachmentEntity>> = attachmentDao.observeAll()
 
     fun observeBook(id: Long): Flow<BookEntity?> = bookDao.observeBookById(id)
 
@@ -51,24 +62,78 @@ class FolioRepository(
 
     suspend fun deleteBook(book: BookEntity) {
         bookDao.deleteBook(book)
+        attachmentDao.deleteForBook(book.id)
     }
 
     suspend fun clearLibrary() {
         bookDao.deleteAll()
     }
 
+    // Attachments, reader & playback progress
+    suspend fun addAttachment(
+        book: BookEntity,
+        requestedKind: String?,
+        uri: Uri
+    ): AttachmentEntity? = withContext(Dispatchers.IO) {
+        if (book.id == 0L) return@withContext null
+        val imported = LibraryFiles.importFromUri(filesContext, uri, book, requestedKind) ?: return@withContext null
+        val (relativePath, displayName, kind) = imported
+        val entity = AttachmentEntity(
+            bookId = book.id,
+            kind = kind,
+            displayName = displayName,
+            relativePath = relativePath,
+            mimeType = LibraryFiles.mimeForName(displayName, kind),
+            addedAt = System.currentTimeMillis()
+        )
+        val id = attachmentDao.insert(entity)
+        entity.copy(id = id)
+    }
+
+    suspend fun removeAttachment(attachment: AttachmentEntity) {
+        attachmentDao.delete(attachment)
+        val file = LibraryFiles.fileFor(filesContext, attachment.relativePath)
+        if (file.exists()) runCatching { file.delete() }
+    }
+
+    fun attachmentFile(attachment: AttachmentEntity): File =
+        LibraryFiles.fileFor(filesContext, attachment.relativePath)
+
+    suspend fun updateAudioProgress(attachmentId: Long, positionMs: Long, durationMs: Long) {
+        attachmentDao.updateAudioProgress(attachmentId, positionMs, durationMs)
+    }
+
+    suspend fun updateEpubPage(attachmentId: Long, page: Int) {
+        attachmentDao.updateEpubPage(attachmentId, page)
+    }
+
+    // Library folder sync
+    suspend fun setLocalSyncFolder(treeUri: String) {
+        preferencesRepository.setLocalSyncFolder(treeUri)
+    }
+
+    suspend fun setRemoteSync(url: String, user: String, pass: String) {
+        preferencesRepository.setRemoteSync(url, user, pass)
+    }
+
+    suspend fun pushLibraryToFolder(): LibrarySyncManager.SyncResult {
+        val prefs = preferencesRepository.userPreferences.first()
+        val result = syncManager.push(prefs)
+        if (result.success) preferencesRepository.setLastLibrarySync(System.currentTimeMillis())
+        return result
+    }
+
+    suspend fun pullLibraryFromFolder(): LibrarySyncManager.SyncResult {
+        val prefs = preferencesRepository.userPreferences.first()
+        val result = syncManager.pull(prefs)
+        if (result.success) preferencesRepository.setLastLibrarySync(System.currentTimeMillis())
+        return result
+    }
+
     suspend fun markBookOpened(bookId: Long) {
         if (bookId != 0L) {
             bookDao.touchUpdatedAt(bookId, System.currentTimeMillis())
         }
-    }
-
-    suspend fun setDynamicColor(enabled: Boolean) {
-        preferencesRepository.setDynamicColor(enabled)
-    }
-
-    suspend fun setThemeMode(mode: ThemeMode) {
-        preferencesRepository.setThemeMode(mode)
     }
 
     suspend fun importStoryGraphCsv(rawCsv: String): CsvImportResult = withContext(Dispatchers.IO) {

@@ -27,8 +27,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Palette
@@ -84,8 +88,15 @@ fun StoryGraphSyncScreen(
     onExportCsvFile: () -> Unit,
     onShareCsv: () -> Unit,
     onDismissImportResult: () -> Unit,
-    onDynamicColorChange: (Boolean) -> Unit,
-    onThemeModeChange: (ThemeMode) -> Unit,
+    syncMode: String,
+    localTreeUri: String,
+    remoteUrl: String,
+    lastLibrarySync: Long,
+    isSyncing: Boolean,
+    onPickLocalFolder: () -> Unit,
+    onSaveRemote: (url: String, user: String, pass: String) -> Unit,
+    onPushLibrary: () -> Unit,
+    onPullLibrary: () -> Unit,
     onClearLibrary: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier
@@ -94,6 +105,10 @@ fun StoryGraphSyncScreen(
     BackHandler(onBack = onClose)
     var showPasteDialog by remember { mutableStateOf(false) }
     var showClearDialog by remember { mutableStateOf(false) }
+    var showRemoteDialog by remember { mutableStateOf(false) }
+    var remoteUrlInput by remember(remoteUrl) { mutableStateOf(remoteUrl) }
+    var remoteUserInput by remember { mutableStateOf("") }
+    var remotePassInput by remember { mutableStateOf("") }
     var pastedCsv by remember { mutableStateOf("") }
 
     val previewPainter = if (LocalInspectionMode.current) {
@@ -310,8 +325,43 @@ fun StoryGraphSyncScreen(
                 }
             }
 
-            // Dynamic Color & Expressive Appearance
+            // Appearance: dynamic color is always on
             item(key = "appearance_card") {
+                Card(
+                    shape = RoundedCornerShape(26.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(20.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Palette,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Column {
+                            Text("Dynamic Color", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                    "Always on. Colors come from your wallpaper."
+                                } else {
+                                    "Uses Folio's teal & ochre palette on this Android version."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Library folder sync (local folder or WebDAV remote folder)
+            item(key = "library_sync_card") {
                 Card(
                     shape = RoundedCornerShape(26.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -319,52 +369,87 @@ fun StoryGraphSyncScreen(
                 ) {
                     Column(
                         modifier = Modifier.padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Icon(
-                                imageVector = Icons.Rounded.Palette,
+                                imageVector = Icons.Rounded.CloudUpload,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary
                             )
-                            Text("Appearance", style = MaterialTheme.typography.headlineSmall)
+                            Text("Library Sync", style = MaterialTheme.typography.headlineSmall)
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                                Text("Dynamic Color", style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    text = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                        "Adapt palette to your wallpaper colors"
-                                    } else {
-                                        "Uses Folio's teal & ochre theme on this Android version"
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                        val targetLabel = when (syncMode) {
+                            "local" -> if (localTreeUri.isNotBlank()) "Local folder selected" else "No local folder selected"
+                            "remote" -> if (remoteUrl.isNotBlank()) "Remote: $remoteUrl" else "No remote folder configured"
+                            else -> "No sync folder configured"
+                        }
+                        Text(
+                            text = "$targetLabel. Books are saved as folio-library.json, and attached files are stored in Author/Series/Title folders.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (lastLibrarySync > 0L) {
+                            val formatted = remember(lastLibrarySync) {
+                                SimpleDateFormat("MMM d, yyyy · h:mm a", Locale.US).format(Date(lastLibrarySync))
                             }
-                            Switch(
-                                checked = preferences.dynamicColorEnabled,
-                                onCheckedChange = onDynamicColorChange,
-                                enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
-                                modifier = Modifier.testTag("dynamic_color_switch")
+                            Text(
+                                text = "Last library sync: $formatted",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
                             )
                         }
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Theme Mode", style = MaterialTheme.typography.titleSmall)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                ThemeMode.entries.forEach { mode ->
-                                    FilterChip(
-                                        selected = preferences.themeMode == mode,
-                                        onClick = { onThemeModeChange(mode) },
-                                        label = { Text(mode.label) },
-                                        shape = CircleShape,
-                                        modifier = Modifier.testTag("theme_mode_${mode.name.lowercase()}")
-                                    )
-                                }
+                        if (isSyncing) {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(
+                                onClick = onPickLocalFolder,
+                                shape = CircleShape,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("sync_pick_local_folder")
+                            ) {
+                                Icon(Icons.Rounded.Folder, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Local folder", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            }
+                            OutlinedButton(
+                                onClick = { showRemoteDialog = true },
+                                shape = CircleShape,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("sync_configure_remote")
+                            ) {
+                                Icon(Icons.Rounded.Cloud, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Remote folder", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                            Button(
+                                onClick = onPushLibrary,
+                                enabled = syncMode != "none" && !isSyncing,
+                                shape = CircleShape,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("sync_push_button")
+                            ) {
+                                Icon(Icons.Rounded.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Sync now")
+                            }
+                            FilledTonalButton(
+                                onClick = onPullLibrary,
+                                enabled = syncMode != "none" && !isSyncing,
+                                shape = CircleShape,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("sync_pull_button")
+                            ) {
+                                Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Restore")
                             }
                         }
                     }
@@ -407,6 +492,78 @@ fun StoryGraphSyncScreen(
                 }
             }
         }
+    }
+
+    if (showRemoteDialog) {
+        AlertDialog(
+            onDismissRequest = { showRemoteDialog = false },
+            title = { Text("Remote folder (WebDAV)") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Enter a WebDAV folder URL. Files upload to this folder over HTTPS with basic auth.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = remoteUrlInput,
+                        onValueChange = { remoteUrlInput = it },
+                        label = { Text("Folder URL") },
+                        placeholder = { Text("https://example.com/dav/folio") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("remote_url_input")
+                    )
+                    OutlinedTextField(
+                        value = remoteUserInput,
+                        onValueChange = { remoteUserInput = it },
+                        label = { Text("Username") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = remotePassInput,
+                        onValueChange = { remotePassInput = it },
+                        label = { Text("Password") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onSaveRemote(remoteUrlInput.trim(), remoteUserInput, remotePassInput)
+                        showRemoteDialog = false
+                    },
+                    enabled = remoteUrlInput.isNotBlank()
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(
+                        onClick = {
+                            remoteUrlInput = ""
+                            remoteUserInput = ""
+                            remotePassInput = ""
+                            onSaveRemote("", "", "")
+                            showRemoteDialog = false
+                        }
+                    ) {
+                        Text("Clear")
+                    }
+                    TextButton(onClick = { showRemoteDialog = false }) {
+                        Text("Cancel")
+                    }
+                }
+            }
+        )
     }
 
     if (showPasteDialog) {

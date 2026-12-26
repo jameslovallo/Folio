@@ -6,11 +6,13 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.example.data.model.AttachmentEntity
 import com.example.data.model.BookEntity
 
-@Database(entities = [BookEntity::class], version = 4, exportSchema = false)
+@Database(entities = [BookEntity::class, AttachmentEntity::class], version = 5, exportSchema = false)
 abstract class FolioDatabase : RoomDatabase() {
     abstract fun bookDao(): BookDao
+    abstract fun attachmentDao(): AttachmentDao
 
     companion object {
         private val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -31,6 +33,24 @@ abstract class FolioDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `attachments` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`bookId` INTEGER NOT NULL, " +
+                        "`kind` TEXT NOT NULL, " +
+                        "`displayName` TEXT NOT NULL, " +
+                        "`relativePath` TEXT NOT NULL, " +
+                        "`mimeType` TEXT NOT NULL, " +
+                        "`positionMs` INTEGER NOT NULL, " +
+                        "`durationMs` INTEGER NOT NULL, " +
+                        "`epubPage` INTEGER NOT NULL, " +
+                        "`addedAt` INTEGER NOT NULL)"
+                )
+            }
+        }
+
         @Volatile
         private var instance: FolioDatabase? = null
 
@@ -41,7 +61,7 @@ abstract class FolioDatabase : RoomDatabase() {
                     FolioDatabase::class.java,
                     "folio_library.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { instance = it }
