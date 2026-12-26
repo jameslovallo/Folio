@@ -246,17 +246,12 @@ fun FolioApp(viewModel: FolioViewModel) {
                     ) { tab ->
                         when (tab) {
                             FolioTab.LIBRARY -> LibraryScreen(
-                                state = libraryState,
-                                onSelectFilter = viewModel::setLibraryFilter,
-                                onClearMoodFilter = { viewModel.setMoodFilter(null) },
-                                onSelectSort = viewModel::setSortOption,
-                                onFilterQueryChange = viewModel::setFilterQuery,
+                                books = libraryState.allBooks,
                                 onBookClick = { book ->
+                                    viewModel.onBookOpened(book)
                                     editingBookId = book.id
                                     editorVisible = true
                                 },
-                                onIncrementProgress = viewModel::incrementProgress,
-                                onMarkFinished = viewModel::markFinished,
                                 onAddManualBook = {
                                     editingBookId = null
                                     editorVisible = true

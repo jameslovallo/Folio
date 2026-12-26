@@ -56,6 +56,12 @@ class FolioRepository(
         bookDao.deleteAll()
     }
 
+    suspend fun markBookOpened(bookId: Long) {
+        if (bookId != 0L) {
+            bookDao.touchUpdatedAt(bookId, System.currentTimeMillis())
+        }
+    }
+
     suspend fun setDynamicColor(enabled: Boolean) {
         preferencesRepository.setDynamicColor(enabled)
     }
@@ -248,13 +254,132 @@ class FolioRepository(
                     current.copy(
                         series = current.series.ifBlank { seriesName },
                         seriesId = current.seriesId.ifBlank { seriesId },
-                        seriesOrder = current.seriesOrder ?: seriesOrder,
-                        updatedAt = System.currentTimeMillis()
+                        seriesOrder = current.seriesOrder ?: seriesOrder
                     )
                 )
             }
         }
         seriesName to seriesId
+    }
+
+    /**
+     * Looks up a missing book cover (and fills in blank year, page count, key, and Open Library series)
+     * without altering `updatedAt`, so Reading order stays strictly sorted by recently opened.
+     */
+    suspend fun enrichBookMetadata(book: BookEntity): Boolean = withContext(Dispatchers.IO) {
+        if (book.id == 0L || book.coverUrl.isNotBlank()) return@withContext false
+
+        val cleanIsbn = book.isbnUid.trim().replace("-", "").replace(" ", "")
+        val hasValidIsbn = (cleanIsbn.length == 10 || cleanIsbn.length == 13) &&
+            cleanIsbn.all { it.isDigit() || it == 'X' || it == 'x' }
+
+        val match = runCatching {
+            val isbnDocs = if (hasValidIsbn) {
+                openLibraryService.searchBooks(isbn = cleanIsbn, limit = 3)
+                    .docs
+                    .map { it.toSearchBookResult() }
+            } else {
+                emptyList()
+            }
+
+            val fromIsbn = isbnDocs.firstOrNull { it.coverId != null }
+            if (fromIsbn != null) return@runCatching fromIsbn
+
+            val authorHint = book.primaryAuthor.takeIf { it != "Unknown Author" }
+            val trimmedTitle = book.title.trim()
+            val cleanedTitle = trimmedTitle
+                .replace(Regex("\\s*\\(.*?\\)\\s*"), " ")
+                .substringBefore(":")
+                .trim()
+
+            val titleDocs = openLibraryService.searchBooks(
+                title = trimmedTitle,
+                author = authorHint,
+                limit = 8
+            ).docs.map { it.toSearchBookResult() }
+
+            val normalizedTitle = normalizeTitleForMatch(book.title)
+            val bestFromTitle = titleDocs
+                .filter { it.coverId != null }
+                .maxByOrNull { scoreBookMatch(it, normalizedTitle, authorHint) }
+
+            if (bestFromTitle != null) return@runCatching bestFromTitle
+
+            val retryDocs = if (cleanedTitle.isNotBlank() && !cleanedTitle.equals(trimmedTitle, ignoreCase = true)) {
+                openLibraryService.searchBooks(
+                    title = cleanedTitle,
+                    author = authorHint,
+                    limit = 8
+                ).docs.map { it.toSearchBookResult() }
+            } else {
+                emptyList()
+            }
+
+            val bestFromRetry = retryDocs
+                .filter { it.coverId != null }
+                .maxByOrNull { scoreBookMatch(it, normalizeTitleForMatch(cleanedTitle), authorHint) }
+
+            bestFromRetry
+                ?: isbnDocs.firstOrNull()
+                ?: titleDocs.firstOrNull()
+                ?: retryDocs.firstOrNull()
+        }.getOrNull() ?: return@withContext false
+
+        val resolvedCover = if (match.coverId != null) {
+            "https://covers.openlibrary.org/b/id/${match.coverId}-M.jpg?default=false"
+        } else {
+            ""
+        }
+
+        val current = bookDao.getBookById(book.id) ?: return@withContext false
+        val newCover = current.coverUrl.ifBlank { resolvedCover }
+        val newKey = current.openLibraryKey.ifBlank { match.key }
+        val newYear = current.firstPublishYear ?: match.firstPublishYear
+        val newPages = if (current.pageCount > 0) current.pageCount else match.pageCount
+        val newSeries = current.series.ifBlank { match.series }
+
+        if (newCover != current.coverUrl ||
+            newKey != current.openLibraryKey ||
+            newYear != current.firstPublishYear ||
+            newPages != current.pageCount ||
+            newSeries != current.series
+        ) {
+            bookDao.updateBook(
+                current.copy(
+                    coverUrl = newCover,
+                    openLibraryKey = newKey,
+                    firstPublishYear = newYear,
+                    pageCount = newPages,
+                    series = newSeries
+                )
+            )
+            true
+        } else {
+            false
+        }
+    }
+
+    private fun normalizeTitleForMatch(raw: String): String =
+        raw.lowercase(Locale.US)
+            .replace(Regex("\\s*\\(.*?\\)\\s*"), " ")
+            .replace(Regex("[^a-z0-9\\s]"), "")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+
+    private fun scoreBookMatch(candidate: SearchBookResult, normalizedTarget: String, authorHint: String?): Int {
+        val candTitle = normalizeTitleForMatch(candidate.title)
+        var score = 0
+        when {
+            candTitle == normalizedTarget -> score += 10
+            candTitle.startsWith(normalizedTarget) || normalizedTarget.startsWith(candTitle) -> score += 6
+            candTitle.contains(normalizedTarget) || normalizedTarget.contains(candTitle) -> score += 3
+        }
+        val authorLast = authorHint?.trim()?.split(" ", ",")?.lastOrNull { it.length >= 2 }?.lowercase(Locale.US)
+        if (!authorLast.isNullOrEmpty() && candidate.authors.lowercase(Locale.US).contains(authorLast)) {
+            score += 5
+        }
+        if (candidate.firstPublishYear != null) score += 1
+        return score
     }
 
     /**

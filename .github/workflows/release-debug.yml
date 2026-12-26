@@ -1,4 +1,4 @@
-name: Build & Release Debug APK
+name: Build & Release APK
 
 on:
   push:
@@ -34,7 +34,26 @@ jobs:
         with:
           cache-provider: basic
 
+      - name: Configure release signing if credentials are present
+        id: signing
+        env:
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD || vars.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || vars.KEY_PASSWORD }}
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 || vars.RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ] && [ -n "$RELEASE_KEYSTORE_BASE64" ]; then
+            KEYSTORE_FILE="$RUNNER_TEMP/my-upload-key.jks"
+            printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_FILE"
+            echo "has_release_signing=true" >> "$GITHUB_OUTPUT"
+            echo "keystore_path=$KEYSTORE_FILE" >> "$GITHUB_OUTPUT"
+            echo "Release signing credentials detected; building signed release APK."
+          else
+            echo "has_release_signing=false" >> "$GITHUB_OUTPUT"
+            echo "Release signing credentials not fully set; falling back to debug APK."
+          fi
+
       - name: Ensure debug keystore exists
+        if: steps.signing.outputs.has_release_signing != 'true'
         run: |
           if [ ! -f debug.keystore ]; then
             if [ -f debug.keystore.base64 ]; then
@@ -52,7 +71,18 @@ jobs:
             fi
           fi
 
+      - name: Build Signed Release APK
+        if: steps.signing.outputs.has_release_signing == 'true'
+        env:
+          KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD || vars.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || vars.KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleRelease --stacktrace
+
       - name: Build Debug APK
+        if: steps.signing.outputs.has_release_signing != 'true'
         run: |
           chmod +x gradlew
           ./gradlew :app:assembleDebug --stacktrace
@@ -60,11 +90,25 @@ jobs:
       - name: Prepare APK artifact
         id: apk
         run: |
-          SRC="app/build/outputs/apk/debug/app-debug.apk"
-          OUT="Folio-debug-build-${{ github.run_number }}.apk"
+          if [ "${{ steps.signing.outputs.has_release_signing }}" = "true" ]; then
+            SRC="app/build/outputs/apk/release/app-release.apk"
+            OUT="Folio-release-build-${{ github.run_number }}.apk"
+            TAG="release-build-${{ github.run_number }}"
+            TITLE="Folio Release Build #${{ github.run_number }}"
+          else
+            SRC="app/build/outputs/apk/debug/app-debug.apk"
+            OUT="Folio-debug-build-${{ github.run_number }}.apk"
+            TAG="debug-build-${{ github.run_number }}"
+            TITLE="Folio Debug Build #${{ github.run_number }}"
+          fi
           cp "$SRC" "$OUT"
           echo "path=$OUT" >> "$GITHUB_OUTPUT"
-          echo "tag=debug-build-${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "title=$TITLE" >> "$GITHUB_OUTPUT"
+
+      - name: Clean up decoded release keystore
+        if: always() && steps.signing.outputs.keystore_path != ''
+        run: rm -f "${{ steps.signing.outputs.keystore_path }}"
 
       - name: Create GitHub Release
         env:
@@ -72,6 +116,6 @@ jobs:
         run: |
           gh release create "${{ steps.apk.outputs.tag }}" \
             "${{ steps.apk.outputs.path }}" \
-            --title "Folio Debug Build #${{ github.run_number }}" \
+            --title "${{ steps.apk.outputs.title }}" \
             --generate-notes \
             --target "${{ github.sha }}"

@@ -163,10 +163,13 @@ data class BookEntity(
         get() = if (pageCount > 0) (currentPage.toFloat() / pageCount.toFloat()).coerceIn(0f, 1f) else 0f
 
     val effectiveCoverUrl: String
-        get() = when {
-            coverUrl.isNotBlank() -> coverUrl
-            isbnUid.isCleanIsbn() -> "https://covers.openlibrary.org/b/isbn/${isbnUid.trim()}-M.jpg?default=false"
-            else -> ""
+        get() {
+            val cleanIsbn = isbnUid.cleanIsbnOrNull()
+            return when {
+                coverUrl.isNotBlank() -> coverUrl
+                cleanIsbn != null -> "https://covers.openlibrary.org/b/isbn/$cleanIsbn-M.jpg?default=false"
+                else -> ""
+            }
         }
 
     val storyGraphUrl: String
@@ -180,10 +183,14 @@ data class BookEntity(
         }
 
     companion object {
-        private fun String.isCleanIsbn(): Boolean {
-            val cleaned = trim().replace("-", "")
-            return (cleaned.length == 10 || cleaned.length == 13) && cleaned.all { it.isDigit() || it == 'X' || it == 'x' }
+        private fun String.cleanIsbnOrNull(): String? {
+            val cleaned = trim().replace("-", "").replace(" ", "")
+            return if ((cleaned.length == 10 || cleaned.length == 13) &&
+                cleaned.all { it.isDigit() || it == 'X' || it == 'x' }
+            ) cleaned else null
         }
+
+        private fun String.isCleanIsbn(): Boolean = cleanIsbnOrNull() != null
     }
 }
 
@@ -202,17 +209,23 @@ data class SearchBookResult(
     val seriesOrder: Double? = null
 ) {
     val coverUrl: String
-        get() = when {
-            coverId != null -> "https://covers.openlibrary.org/b/id/$coverId-M.jpg"
-            isbn.isNotBlank() -> "https://covers.openlibrary.org/b/isbn/$isbn-M.jpg?default=false"
-            else -> ""
+        get() {
+            val cleanIsbn = isbn.trim().replace("-", "").replace(" ", "")
+            return when {
+                coverId != null -> "https://covers.openlibrary.org/b/id/$coverId-M.jpg?default=false"
+                cleanIsbn.isNotBlank() -> "https://covers.openlibrary.org/b/isbn/$cleanIsbn-M.jpg?default=false"
+                else -> ""
+            }
         }
 
     val largeCoverUrl: String
-        get() = when {
-            coverId != null -> "https://covers.openlibrary.org/b/id/$coverId-L.jpg"
-            isbn.isNotBlank() -> "https://covers.openlibrary.org/b/isbn/$isbn-L.jpg?default=false"
-            else -> ""
+        get() {
+            val cleanIsbn = isbn.trim().replace("-", "").replace(" ", "")
+            return when {
+                coverId != null -> "https://covers.openlibrary.org/b/id/$coverId-L.jpg?default=false"
+                cleanIsbn.isNotBlank() -> "https://covers.openlibrary.org/b/isbn/$cleanIsbn-L.jpg?default=false"
+                else -> ""
+            }
         }
 
     fun toBookEntity(

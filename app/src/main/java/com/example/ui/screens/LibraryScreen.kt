@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,36 +18,25 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.MenuBook
-import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,113 +52,79 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.model.BookEntity
-import com.example.data.model.LibraryFilter
 import com.example.data.model.ReadStatus
-import com.example.data.model.SortOption
-import com.example.ui.LibraryUiState
 import com.example.ui.components.BookCoverArt
 import java.util.Locale
 
-private data class SeriesShelfGroup(
+private data class ShelfGroup(
     val key: String,
-    val label: String?,
+    val label: String,
     val isSeries: Boolean,
     val earliestYear: Int?,
     val books: List<BookEntity>
 )
 
-private data class AuthorShelfGroup(
+private data class AuthorSection(
+    val key: String,
     val author: String,
-    val subGroups: List<SeriesShelfGroup>
+    val shelves: List<ShelfGroup>
 )
 
 @Composable
 fun LibraryScreen(
-    state: LibraryUiState,
-    onSelectFilter: (LibraryFilter) -> Unit,
-    onClearMoodFilter: () -> Unit,
-    onSelectSort: (SortOption) -> Unit,
-    onFilterQueryChange: (String) -> Unit,
+    books: List<BookEntity>,
     onBookClick: (BookEntity) -> Unit,
-    onIncrementProgress: (BookEntity, Int) -> Unit,
-    onMarkFinished: (BookEntity) -> Unit,
     onAddManualBook: () -> Unit,
     onImportCsv: () -> Unit,
     onNavigateToDiscover: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var sortMenuExpanded by remember { mutableStateOf(false) }
-
-    val query = state.filterQuery.trim().lowercase(Locale.US)
-    val matchingBooks = remember(state.allBooks, query) {
-        state.allBooks.filter { book ->
-            query.isEmpty() ||
-                book.title.lowercase(Locale.US).contains(query) ||
-                book.authors.lowercase(Locale.US).contains(query) ||
-                book.series.lowercase(Locale.US).contains(query)
-        }
-    }
-
-    val readingBooks = remember(matchingBooks, state.sortOption) {
-        matchingBooks
+    val readingBooks = remember(books) {
+        books
             .filter { it.statusEnum == ReadStatus.CURRENTLY_READING }
-            .let { list ->
-                when (state.sortOption) {
-                    SortOption.RECENTLY_ADDED -> list.sortedByDescending { it.updatedAt }
-                    SortOption.TITLE -> list.sortedBy { it.title.lowercase(Locale.US) }
-                    SortOption.AUTHOR -> list.sortedBy { it.primaryAuthor.lowercase(Locale.US) }
-                    SortOption.HIGHEST_RATED -> list.sortedByDescending { it.starRating ?: -1.0 }
-                    SortOption.LAST_READ -> list.sortedByDescending { it.lastDateRead.ifBlank { "0000" } }
-                }
-            }
+            .sortedByDescending { it.updatedAt }
     }
-
-    val toReadGroups = remember(matchingBooks) {
-        groupByAuthorThenSeries(matchingBooks.filter { it.statusEnum == ReadStatus.TO_READ })
+    val toReadAuthors = remember(books) {
+        groupByAuthorAndSeriesShelves(books.filter { it.statusEnum == ReadStatus.TO_READ })
     }
-    val readGroups = remember(matchingBooks) {
-        groupByAuthorThenSeries(matchingBooks.filter { it.statusEnum == ReadStatus.READ })
+    val readAuthors = remember(books) {
+        groupByAuthorAndSeriesShelves(books.filter { it.statusEnum == ReadStatus.READ })
     }
-
-    val hasAnyVisible = readingBooks.isNotEmpty() || toReadGroups.isNotEmpty() || readGroups.isNotEmpty()
 
     val primaryShelfTint = MaterialTheme.colorScheme.primaryContainer
     val secondaryShelfTint = MaterialTheme.colorScheme.secondaryContainer
     val tertiaryShelfTint = MaterialTheme.colorScheme.tertiaryContainer
 
     BoxWithConstraints(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        val columns = when {
-            maxWidth >= 760.dp -> 5
-            maxWidth >= 520.dp -> 4
-            else -> 3
-        }
+        val coverWidth = if (maxWidth >= 600.dp) 120.dp else 104.dp
+        val coverHeight = coverWidth * 1.5f
 
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 840.dp),
+                .widthIn(max = 880.dp),
             contentPadding = PaddingValues(bottom = 104.dp)
         ) {
             item(key = "header") {
-                LibraryHeader(
-                    hasBooks = state.allBooks.isNotEmpty(),
-                    sortOption = state.sortOption,
-                    sortMenuExpanded = sortMenuExpanded,
-                    onToggleSortMenu = { sortMenuExpanded = !sortMenuExpanded },
-                    onDismissSortMenu = { sortMenuExpanded = false },
-                    onSelectSort = {
-                        onSelectSort(it)
-                        sortMenuExpanded = false
-                    }
+                Text(
+                    text = "Folio",
+                    style = MaterialTheme.typography.displayMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(
+                        start = 20.dp,
+                        end = 20.dp,
+                        top = 18.dp,
+                        bottom = 12.dp
+                    )
                 )
             }
 
-            if (state.allBooks.isEmpty()) {
+            if (books.isEmpty()) {
                 item(key = "empty_library") {
                     EmptyLibraryCard(
                         onImportCsv = onImportCsv,
@@ -180,201 +134,90 @@ fun LibraryScreen(
                     )
                 }
             } else {
-                item(key = "filter_bar") {
-                    OutlinedTextField(
-                        value = state.filterQuery,
-                        onValueChange = onFilterQueryChange,
-                        placeholder = { Text(stringResource(R.string.library_filter_hint)) },
-                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                        trailingIcon = {
-                            if (state.filterQuery.isNotEmpty()) {
-                                IconButton(onClick = { onFilterQueryChange("") }) {
-                                    Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.cd_clear_search))
-                                }
-                            }
-                        },
-                        singleLine = true,
-                        shape = CircleShape,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                            focusedBorderColor = MaterialTheme.colorScheme.primary,
-                            unfocusedBorderColor = Color.Transparent
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp)
-                            .testTag("library_filter_input")
-                    )
-                    Spacer(Modifier.height(16.dp))
+                // 1. Reading: all current reads combined on a single scrolling shelf, sorted by recently opened
+                if (readingBooks.isNotEmpty()) {
+                    item(key = "section_reading_header") {
+                        SectionHeading(
+                            title = "Reading",
+                            topPadding = 4.dp
+                        )
+                    }
+                    item(key = "shelf_reading") {
+                        ScrollingBookshelf(
+                            books = readingBooks,
+                            coverWidth = coverWidth,
+                            coverHeight = coverHeight,
+                            shelfTint = primaryShelfTint,
+                            label = null,
+                            isSeries = false,
+                            showProgress = true,
+                            showSeriesOrderBadge = false,
+                            onBookClick = onBookClick,
+                            modifier = Modifier.padding(bottom = 20.dp)
+                        )
+                    }
                 }
 
-                if (!hasAnyVisible) {
-                    item(key = "no_matches") {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 32.dp, vertical = 48.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.MenuBook,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                                modifier = Modifier.size(48.dp)
-                            )
-                            Spacer(Modifier.height(12.dp))
-                            Text(
-                                text = "No books match your search",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            if (state.filterQuery.isNotEmpty()) {
-                                Spacer(Modifier.height(8.dp))
-                                OutlinedButton(
-                                    onClick = { onFilterQueryChange("") },
-                                    shape = CircleShape
-                                ) {
-                                    Text("Clear search")
-                                }
-                            }
-                        }
+                // 2. To Read: grouped by Author (A–Z), each series on its own scrolling shelf + Standalone shelf
+                if (toReadAuthors.isNotEmpty()) {
+                    item(key = "section_to_read_header") {
+                        SectionHeading(
+                            title = "To Read",
+                            topPadding = if (readingBooks.isEmpty()) 4.dp else 14.dp
+                        )
                     }
-                } else {
-                    // 1. Reading (ungrouped, top priority)
-                    if (readingBooks.isNotEmpty()) {
-                        item(key = "section_header_reading") {
-                            Text(
-                                text = "Reading",
-                                style = MaterialTheme.typography.headlineSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(
-                                    start = 20.dp,
-                                    end = 20.dp,
-                                    top = 4.dp,
-                                    bottom = 12.dp
-                                )
-                            )
+                    toReadAuthors.forEach { section ->
+                        item(key = "to_read_author_${section.key}") {
+                            AuthorHeading(author = section.author)
                         }
-                        val rows = readingBooks.chunked(columns)
-                        itemsIndexed(
-                            items = rows,
-                            key = { idx, _ -> "shelf_reading_$idx" }
-                        ) { _, rowBooks ->
-                            BookshelfGridRow(
-                                books = rowBooks,
-                                columns = columns,
-                                shelfTint = primaryShelfTint,
-                                showProgress = true,
-                                showSeriesOrderBadge = false,
+                        items(
+                            items = section.shelves,
+                            key = { shelf -> "to_read_shelf_${section.key}_${shelf.key}" }
+                        ) { shelf ->
+                            ScrollingBookshelf(
+                                books = shelf.books,
+                                coverWidth = coverWidth,
+                                coverHeight = coverHeight,
+                                shelfTint = secondaryShelfTint,
+                                label = shelf.formattedLabel,
+                                isSeries = shelf.isSeries,
+                                showProgress = false,
+                                showSeriesOrderBadge = shelf.isSeries,
                                 onBookClick = onBookClick,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp)
-                                    .padding(bottom = 18.dp)
+                                modifier = Modifier.padding(bottom = 18.dp)
                             )
                         }
                     }
+                }
 
-                    // 2. To Read (Author A-Z -> Series by release date -> Reading order)
-                    if (toReadGroups.isNotEmpty()) {
-                        item(key = "section_header_to_read") {
-                            Text(
-                                text = "To Read",
-                                style = MaterialTheme.typography.headlineSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(
-                                    start = 20.dp,
-                                    end = 20.dp,
-                                    top = if (readingBooks.isEmpty()) 4.dp else 16.dp,
-                                    bottom = 6.dp
-                                )
-                            )
-                        }
-                        toReadGroups.forEach { authorGroup ->
-                            item(key = "to_read_author_${authorGroup.author}") {
-                                AuthorGroupLabel(author = authorGroup.author)
-                            }
-                            authorGroup.subGroups.forEach { subGroup ->
-                                if (subGroup.label != null) {
-                                    item(key = "to_read_sub_${authorGroup.author}_${subGroup.key}") {
-                                        SeriesGroupLabel(
-                                            label = subGroup.label,
-                                            year = subGroup.earliestYear,
-                                            isSeries = subGroup.isSeries
-                                        )
-                                    }
-                                }
-                                val rows = subGroup.books.chunked(columns)
-                                itemsIndexed(
-                                    items = rows,
-                                    key = { idx, _ -> "shelf_to_read_${authorGroup.author}_${subGroup.key}_$idx" }
-                                ) { _, rowBooks ->
-                                    BookshelfGridRow(
-                                        books = rowBooks,
-                                        columns = columns,
-                                        shelfTint = secondaryShelfTint,
-                                        showProgress = false,
-                                        showSeriesOrderBadge = subGroup.isSeries,
-                                        onBookClick = onBookClick,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 16.dp)
-                                            .padding(bottom = 14.dp)
-                                    )
-                                }
-                            }
-                        }
+                // 3. Read: same Author -> scrolling series shelf layout
+                if (readAuthors.isNotEmpty()) {
+                    item(key = "section_read_header") {
+                        SectionHeading(
+                            title = "Read",
+                            topPadding = if (readingBooks.isEmpty() && toReadAuthors.isEmpty()) 4.dp else 14.dp
+                        )
                     }
-
-                    // 3. Read (Author A-Z -> Series by release date -> Reading order)
-                    if (readGroups.isNotEmpty()) {
-                        item(key = "section_header_read") {
-                            Text(
-                                text = "Read",
-                                style = MaterialTheme.typography.headlineSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(
-                                    start = 20.dp,
-                                    end = 20.dp,
-                                    top = if (readingBooks.isEmpty() && toReadGroups.isEmpty()) 4.dp else 16.dp,
-                                    bottom = 6.dp
-                                )
-                            )
+                    readAuthors.forEach { section ->
+                        item(key = "read_author_${section.key}") {
+                            AuthorHeading(author = section.author)
                         }
-                        readGroups.forEach { authorGroup ->
-                            item(key = "read_author_${authorGroup.author}") {
-                                AuthorGroupLabel(author = authorGroup.author)
-                            }
-                            authorGroup.subGroups.forEach { subGroup ->
-                                if (subGroup.label != null) {
-                                    item(key = "read_sub_${authorGroup.author}_${subGroup.key}") {
-                                        SeriesGroupLabel(
-                                            label = subGroup.label,
-                                            year = subGroup.earliestYear,
-                                            isSeries = subGroup.isSeries
-                                        )
-                                    }
-                                }
-                                val rows = subGroup.books.chunked(columns)
-                                itemsIndexed(
-                                    items = rows,
-                                    key = { idx, _ -> "shelf_read_${authorGroup.author}_${subGroup.key}_$idx" }
-                                ) { _, rowBooks ->
-                                    BookshelfGridRow(
-                                        books = rowBooks,
-                                        columns = columns,
-                                        shelfTint = tertiaryShelfTint,
-                                        showProgress = false,
-                                        showSeriesOrderBadge = subGroup.isSeries,
-                                        onBookClick = onBookClick,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 16.dp)
-                                            .padding(bottom = 14.dp)
-                                    )
-                                }
-                            }
+                        items(
+                            items = section.shelves,
+                            key = { shelf -> "read_shelf_${section.key}_${shelf.key}" }
+                        ) { shelf ->
+                            ScrollingBookshelf(
+                                books = shelf.books,
+                                coverWidth = coverWidth,
+                                coverHeight = coverHeight,
+                                shelfTint = tertiaryShelfTint,
+                                label = shelf.formattedLabel,
+                                isSeries = shelf.isSeries,
+                                showProgress = false,
+                                showSeriesOrderBadge = shelf.isSeries,
+                                onBookClick = onBookClick,
+                                modifier = Modifier.padding(bottom = 18.dp)
+                            )
                         }
                     }
                 }
@@ -383,27 +226,27 @@ fun LibraryScreen(
     }
 }
 
-private fun groupByAuthorThenSeries(books: List<BookEntity>): List<AuthorShelfGroup> {
+private val ShelfGroup.formattedLabel: String
+    get() = if (isSeries && earliestYear != null) "$label · $earliestYear" else label
+
+private fun groupByAuthorAndSeriesShelves(books: List<BookEntity>): List<AuthorSection> {
     if (books.isEmpty()) return emptyList()
 
     return books
-        .groupBy { it.primaryAuthor }
+        .groupBy { it.primaryAuthor.trim().lowercase(Locale.US) }
         .entries
-        .sortedBy { it.key.lowercase(Locale.US) }
-        .map { (author, authorBooks) ->
-            val hasAnySeries = authorBooks.any { it.series.isNotBlank() }
-
-            val subGroups = authorBooks
+        .sortedBy { it.key }
+        .map { (authorKey, authorBooks) ->
+            val displayAuthor = authorBooks.first().primaryAuthor.trim()
+            val shelves = authorBooks
                 .groupBy { it.series.trim().lowercase(Locale.US) }
                 .entries
                 .map { (seriesKey, groupBooks) ->
                     val isSeries = seriesKey.isNotEmpty()
-                    val displayName = if (isSeries) {
+                    val displayLabel = if (isSeries) {
                         groupBooks.first().series.trim()
-                    } else if (hasAnySeries) {
-                        "Standalone"
                     } else {
-                        null
+                        "Standalone"
                     }
                     val earliestYear = groupBooks.mapNotNull { it.firstPublishYear }.minOrNull()
                     val orderedBooks = groupBooks.sortedWith(
@@ -413,56 +256,71 @@ private fun groupByAuthorThenSeries(books: List<BookEntity>): List<AuthorShelfGr
                             { it.title.lowercase(Locale.US) }
                         )
                     )
-                    SeriesShelfGroup(
+                    ShelfGroup(
                         key = seriesKey.ifEmpty { "standalone" },
-                        label = displayName,
+                        label = displayLabel,
                         isSeries = isSeries,
                         earliestYear = if (isSeries) earliestYear else null,
                         books = orderedBooks
                     )
                 }
                 .sortedWith(
-                    compareBy<SeriesShelfGroup>(
+                    compareBy<ShelfGroup>(
                         { if (it.isSeries) 0 else 1 },
                         { it.earliestYear ?: Int.MAX_VALUE },
-                        { it.label.orEmpty().lowercase(Locale.US) }
+                        { it.label.lowercase(Locale.US) }
                     )
                 )
 
-            AuthorShelfGroup(author = author, subGroups = subGroups)
+            AuthorSection(
+                key = authorKey,
+                author = displayAuthor,
+                shelves = shelves
+            )
         }
 }
 
 @Composable
-private fun AuthorGroupLabel(author: String) {
+private fun SectionHeading(
+    title: String,
+    topPadding: Dp
+) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.headlineSmall,
+        color = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.padding(
+            start = 20.dp,
+            end = 20.dp,
+            top = topPadding,
+            bottom = 12.dp
+        )
+    )
+}
+
+@Composable
+private fun AuthorHeading(author: String) {
     Text(
         text = author,
         style = MaterialTheme.typography.titleMedium,
         color = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 6.dp)
+        modifier = Modifier.padding(
+            start = 20.dp,
+            end = 20.dp,
+            top = 10.dp,
+            bottom = 10.dp
+        )
     )
 }
 
 @Composable
-private fun SeriesGroupLabel(
-    label: String,
-    year: Int?,
-    isSeries: Boolean
-) {
-    val text = if (year != null) "$label · $year" else label
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelMedium,
-        color = if (isSeries) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 8.dp)
-    )
-}
-
-@Composable
-private fun BookshelfGridRow(
+private fun ScrollingBookshelf(
     books: List<BookEntity>,
-    columns: Int,
+    coverWidth: Dp,
+    coverHeight: Dp,
     shelfTint: Color,
+    label: String?,
+    isSeries: Boolean,
     showProgress: Boolean,
     showSeriesOrderBadge: Boolean,
     onBookClick: (BookEntity) -> Unit,
@@ -473,35 +331,35 @@ private fun BookshelfGridRow(
     val surfaceLowest = MaterialTheme.colorScheme.surfaceContainerLowest
     val outlineSubtle = MaterialTheme.colorScheme.outlineVariant
 
-    Column(modifier = modifier) {
-        // Strict equal-width row of book covers resting right on the shelf
-        Row(
+    Column(modifier = modifier.fillMaxWidth()) {
+        // Horizontal scrolling row of pure book covers resting directly on the shelf plank
+        LazyRow(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp),
+                .padding(horizontal = 16.dp)
+                .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)),
+            contentPadding = PaddingValues(horizontal = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.Bottom
         ) {
-            for (slot in 0 until columns) {
-                val book = books.getOrNull(slot)
-                if (book != null) {
-                    ShelfBookCell(
-                        book = book,
-                        showProgress = showProgress,
-                        showSeriesOrderBadge = showSeriesOrderBadge,
-                        onClick = { onBookClick(book) },
-                        modifier = Modifier.weight(1f)
-                    )
-                } else {
-                    Spacer(modifier = Modifier.weight(1f))
-                }
+            items(items = books, key = { it.id }) { book ->
+                ShelfBookCell(
+                    book = book,
+                    showProgress = showProgress,
+                    showSeriesOrderBadge = showSeriesOrderBadge,
+                    onClick = { onBookClick(book) },
+                    modifier = Modifier
+                        .width(coverWidth)
+                        .height(coverHeight)
+                )
             }
         }
 
-        // Subtle Monet-tinted bookshelf plank with gentle top bevel and soft shadow
+        // Subtle Monet-tinted bookshelf plank with beveled highlight and soft drop shadow
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(horizontal = 16.dp)
                 .height(16.dp)
         ) {
             val plankHeight = 9.dp.toPx()
@@ -517,14 +375,17 @@ private fun BookshelfGridRow(
                     endY = size.height
                 ),
                 topLeft = Offset(8.dp.toPx(), plankHeight - 1.dp.toPx()),
-                size = Size((size.width - 16.dp.toPx()).coerceAtLeast(0f), size.height - plankHeight + 1.dp.toPx()),
+                size = Size(
+                    (size.width - 16.dp.toPx()).coerceAtLeast(0f),
+                    size.height - plankHeight + 1.dp.toPx()
+                ),
                 cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
             )
 
             drawRoundRect(
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        shelfTint.copy(alpha = 0.55f),
+                        shelfTint.copy(alpha = 0.58f),
                         surfaceHigh
                     ),
                     startY = 0f,
@@ -550,29 +411,22 @@ private fun BookshelfGridRow(
             )
         }
 
-        // Strict matching row of concise 1-line book titles underneath the shelf
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            for (slot in 0 until columns) {
-                val book = books.getOrNull(slot)
-                if (book != null) {
-                    Text(
-                        text = book.title,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.weight(1f)
-                    )
+        // Shelf text label BELOW the plank (never below individual books)
+        if (!label.isNullOrBlank()) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (isSeries) {
+                    MaterialTheme.colorScheme.primary
                 } else {
-                    Spacer(modifier = Modifier.weight(1f))
-                }
-            }
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.padding(
+                    start = 24.dp,
+                    end = 24.dp,
+                    top = 2.dp
+                )
+            )
         }
     }
 }
@@ -585,10 +439,14 @@ private fun ShelfBookCell(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val coverShape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp, bottomStart = 3.dp, bottomEnd = 3.dp)
+    val coverShape = RoundedCornerShape(
+        topStart = 8.dp,
+        topEnd = 8.dp,
+        bottomStart = 3.dp,
+        bottomEnd = 3.dp
+    )
     Box(
         modifier = modifier
-            .aspectRatio(2f / 3f)
             .shadow(
                 elevation = 4.dp,
                 shape = coverShape,
@@ -637,59 +495,6 @@ private fun ShelfBookCell(
                     .fillMaxWidth()
                     .height(4.dp)
             )
-        }
-    }
-}
-
-@Composable
-private fun LibraryHeader(
-    hasBooks: Boolean,
-    sortOption: SortOption,
-    sortMenuExpanded: Boolean,
-    onToggleSortMenu: () -> Unit,
-    onDismissSortMenu: () -> Unit,
-    onSelectSort: (SortOption) -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(
-            text = "Folio",
-            style = MaterialTheme.typography.displayMedium,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-        if (hasBooks) {
-            Box {
-                IconButton(
-                    onClick = onToggleSortMenu,
-                    modifier = Modifier.testTag("sort_books_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.Sort,
-                        contentDescription = stringResource(R.string.cd_sort_books)
-                    )
-                }
-                DropdownMenu(
-                    expanded = sortMenuExpanded,
-                    onDismissRequest = onDismissSortMenu
-                ) {
-                    SortOption.entries.forEach { option ->
-                        DropdownMenuItem(
-                            text = { Text(option.label) },
-                            leadingIcon = {
-                                if (option == sortOption) {
-                                    Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                                }
-                            },
-                            onClick = { onSelectSort(option) }
-                        )
-                    }
-                }
-            }
         }
     }
 }

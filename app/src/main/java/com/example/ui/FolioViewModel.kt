@@ -88,12 +88,46 @@ class FolioViewModel(
     val events = _events.asSharedFlow()
 
     private var searchJob: Job? = null
+    private var coverEnrichJob: Job? = null
+    private val attemptedCoverIds = mutableSetOf<Long>()
+    @Volatile private var latestBooks: List<BookEntity> = emptyList()
 
     val userPreferences: StateFlow<UserPreferences> = repository.userPreferences.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = UserPreferences()
     )
+
+    init {
+        viewModelScope.launch {
+            repository.allBooks.collect { books ->
+                latestBooks = books
+                scheduleCoverEnrichment()
+            }
+        }
+    }
+
+    private fun scheduleCoverEnrichment() {
+        if (coverEnrichJob?.isActive == true) return
+        coverEnrichJob = viewModelScope.launch {
+            while (true) {
+                val next = latestBooks
+                    .filter { it.id != 0L && it.coverUrl.isBlank() && it.id !in attemptedCoverIds }
+                    .sortedBy { book ->
+                        when (book.statusEnum) {
+                            ReadStatus.CURRENTLY_READING -> 0
+                            ReadStatus.TO_READ -> 1
+                            ReadStatus.READ -> 2
+                            ReadStatus.DNF -> 3
+                        }
+                    }
+                    .firstOrNull() ?: break
+                attemptedCoverIds.add(next.id)
+                repository.enrichBookMetadata(next)
+                delay(180)
+            }
+        }
+    }
 
     val libraryState: StateFlow<LibraryUiState> = combine(
         repository.allBooks,
@@ -168,9 +202,23 @@ class FolioViewModel(
 
     fun saveBook(book: BookEntity, onSaved: (() -> Unit)? = null) {
         viewModelScope.launch {
-            repository.saveBook(book)
+            val savedId = repository.saveBook(book)
+            if (book.coverUrl.isBlank() && savedId != 0L) {
+                attemptedCoverIds.remove(savedId)
+                repository.enrichBookMetadata(book.copy(id = savedId))
+            }
             _events.emit(UiEvent.Snackbar("Saved \"${book.title}\""))
             onSaved?.invoke()
+        }
+    }
+
+    fun onBookOpened(book: BookEntity) {
+        if (book.id == 0L) return
+        viewModelScope.launch {
+            repository.markBookOpened(book.id)
+            if (book.coverUrl.isBlank()) {
+                repository.enrichBookMetadata(book)
+            }
         }
     }
 

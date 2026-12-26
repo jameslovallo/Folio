@@ -41,6 +41,9 @@ interface BookDao {
     @Query("DELETE FROM books WHERE id = :id")
     suspend fun deleteBookById(id: Long)
 
+    @Query("UPDATE books SET updatedAt = :timestamp WHERE id = :id")
+    suspend fun touchUpdatedAt(id: Long, timestamp: Long)
+
     @Query("DELETE FROM books")
     suspend fun deleteAll()
 }
