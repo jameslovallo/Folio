@@ -7,7 +7,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -124,6 +126,7 @@ fun LibraryScreen(
     onLoadWorkDescription: (String) -> Unit,
     onAddSearchResult: (SearchBookResult, ReadStatus, BookFormat, Boolean) -> Unit,
     onBookClick: (BookEntity) -> Unit,
+    onBookLongClick: (BookEntity) -> Unit,
     onCoverLoadFailed: (BookEntity) -> Unit,
     onAddManualBook: () -> Unit,
     onImportCsv: () -> Unit,
@@ -364,6 +367,10 @@ fun LibraryScreen(
                                     focusManager.clearFocus()
                                     onBookClick(book)
                                 },
+                                onLongClick = {
+                                    focusManager.clearFocus()
+                                    onBookLongClick(book)
+                                },
                                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
                             )
                         }
@@ -541,6 +548,7 @@ fun LibraryScreen(
                             showProgress = true,
                             showSeriesOrderBadge = false,
                             onBookClick = onBookClick,
+                            onBookLongClick = onBookLongClick,
                             onCoverLoadFailed = onCoverLoadFailed,
                             modifier = Modifier.padding(bottom = 30.dp)
                         )
@@ -570,6 +578,7 @@ fun LibraryScreen(
                             showProgress = false,
                             showSeriesOrderBadge = shelf.isSeries,
                             onBookClick = onBookClick,
+                            onBookLongClick = onBookLongClick,
                             onCoverLoadFailed = onCoverLoadFailed,
                             modifier = Modifier.padding(bottom = 30.dp)
                         )
@@ -599,6 +608,7 @@ fun LibraryScreen(
                             showProgress = false,
                             showSeriesOrderBadge = shelf.isSeries,
                             onBookClick = onBookClick,
+                            onBookLongClick = onBookLongClick,
                             onCoverLoadFailed = onCoverLoadFailed,
                             modifier = Modifier.padding(bottom = 30.dp)
                         )
@@ -884,6 +894,7 @@ private fun ScrollingBookshelf(
     showProgress: Boolean,
     showSeriesOrderBadge: Boolean,
     onBookClick: (BookEntity) -> Unit,
+    onBookLongClick: (BookEntity) -> Unit,
     onCoverLoadFailed: (BookEntity) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -906,6 +917,7 @@ private fun ScrollingBookshelf(
                     showProgress = showProgress,
                     showSeriesOrderBadge = showSeriesOrderBadge,
                     onClick = { onBookClick(book) },
+                    onLongClick = { onBookLongClick(book) },
                     onCoverLoadFailed = { onCoverLoadFailed(book) },
                     modifier = Modifier
                         .width(coverWidth)
@@ -1006,12 +1018,14 @@ private fun ScrollingBookshelf(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ShelfBookCell(
     book: BookEntity,
     showProgress: Boolean,
     showSeriesOrderBadge: Boolean,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
     onCoverLoadFailed: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1030,7 +1044,7 @@ private fun ShelfBookCell(
                 spotColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.30f)
             )
             .clip(coverShape)
-            .clickable(onClick = onClick)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .testTag("library_book_card_${book.id}")
     ) {
         BookCoverArt(

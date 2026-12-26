@@ -17,17 +17,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -342,24 +336,7 @@ fun FolioApp(viewModel: FolioViewModel) {
             // Only reserve the status bar. Content draws behind the bottom
             // gesture area so it can extend below the drag handle.
             contentWindowInsets = WindowInsets.statusBars,
-            snackbarHost = { SnackbarHost(snackbarHostState) },
-            floatingActionButton = {
-                if (!showAccount && !isSearchActive && libraryState.allBooks.isNotEmpty()) {
-                    ExtendedFloatingActionButton(
-                        onClick = {
-                            editingBookId = null
-                            editorVisible = true
-                        },
-                        icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
-                        text = { Text("Add Book") },
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier
-                            .navigationBarsPadding()
-                            .testTag("fab_add_book")
-                    )
-                }
-            }
+            snackbarHost = { SnackbarHost(snackbarHostState) }
         ) { innerPadding ->
             Box(
                 modifier = Modifier
@@ -415,6 +392,15 @@ fun FolioApp(viewModel: FolioViewModel) {
                             onAddSearchResult = viewModel::addSearchResult,
                             onBookClick = { book ->
                                 viewModel.onBookOpened(book)
+                                val attachment = allAttachments.firstOrNull { it.bookId == book.id }
+                                if (attachment != null) {
+                                    openAttachment(attachment)
+                                } else {
+                                    editingBookId = book.id
+                                    editorVisible = true
+                                }
+                            },
+                            onBookLongClick = { book ->
                                 editingBookId = book.id
                                 editorVisible = true
                             },
