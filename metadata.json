@@ -1,0 +1,6 @@
+{
+  "name": "Folio",
+  "description": "A Material 3 Expressive reading library and book discovery app that imports, edits, and exports StoryGraph CSV libraries and searches live titles via Open Library.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

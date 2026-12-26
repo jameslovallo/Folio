@@ -1,0 +1,342 @@
+package com.example.ui
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.example.data.FolioRepository
+import com.example.data.local.UserPreferences
+import com.example.data.model.BookEntity
+import com.example.data.model.BookFormat
+import com.example.data.model.CsvImportResult
+import com.example.data.model.LibraryFilter
+import com.example.data.model.LibraryInsights
+import com.example.data.model.ReadStatus
+import com.example.data.model.SearchBookResult
+import com.example.data.model.SearchFilter
+import com.example.data.model.SortOption
+import com.example.data.model.ThemeMode
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.util.Locale
+
+sealed interface SearchUiState {
+    data object Idle : SearchUiState
+    data object Loading : SearchUiState
+    data class Success(val results: List<SearchBookResult>, val query: String) : SearchUiState
+    data class Error(val message: String) : SearchUiState
+}
+
+data class LibraryUiState(
+    val allBooks: List<BookEntity> = emptyList(),
+    val filteredBooks: List<BookEntity> = emptyList(),
+    val currentlyReading: List<BookEntity> = emptyList(),
+    val selectedFilter: LibraryFilter = LibraryFilter.ALL,
+    val selectedMood: String? = null,
+    val sortOption: SortOption = SortOption.RECENTLY_ADDED,
+    val filterQuery: String = "",
+    val insights: LibraryInsights = LibraryInsights(),
+    val isImporting: Boolean = false
+)
+
+sealed interface UiEvent {
+    data class Snackbar(val message: String, val undoBook: BookEntity? = null) : UiEvent
+    data class CsvReadyToShare(val csvContent: String) : UiEvent
+}
+
+class FolioViewModel(
+    private val repository: FolioRepository
+) : ViewModel() {
+
+    private val selectedFilter = MutableStateFlow(LibraryFilter.ALL)
+    private val selectedMood = MutableStateFlow<String?>(null)
+    private val sortOption = MutableStateFlow(SortOption.RECENTLY_ADDED)
+    private val filterQuery = MutableStateFlow("")
+    private val isImporting = MutableStateFlow(false)
+
+    private val _searchQuery = MutableStateFlow("")
+    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    private val _searchFilter = MutableStateFlow(SearchFilter.ALL)
+    val searchFilter: StateFlow<SearchFilter> = _searchFilter.asStateFlow()
+
+    private val _searchState = MutableStateFlow<SearchUiState>(SearchUiState.Idle)
+    val searchState: StateFlow<SearchUiState> = _searchState.asStateFlow()
+
+    private val _previewDescription = MutableStateFlow("")
+    val previewDescription: StateFlow<String> = _previewDescription.asStateFlow()
+
+    private val _isLoadingDescription = MutableStateFlow(false)
+    val isLoadingDescription: StateFlow<Boolean> = _isLoadingDescription.asStateFlow()
+
+    private val _lastImportResult = MutableStateFlow<CsvImportResult?>(null)
+    val lastImportResult: StateFlow<CsvImportResult?> = _lastImportResult.asStateFlow()
+
+    private val _events = MutableSharedFlow<UiEvent>()
+    val events = _events.asSharedFlow()
+
+    private var searchJob: Job? = null
+
+    val userPreferences: StateFlow<UserPreferences> = repository.userPreferences.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = UserPreferences()
+    )
+
+    val libraryState: StateFlow<LibraryUiState> = combine(
+        repository.allBooks,
+        selectedFilter,
+        selectedMood,
+        sortOption,
+        combine(filterQuery, isImporting) { q, imp -> q to imp }
+    ) { books, filter, mood, sort, queryAndImp ->
+        val (query, importing) = queryAndImp
+        val trimmedQuery = query.trim().lowercase(Locale.US)
+
+        val filtered = books.filter { book ->
+            val matchesFilter = when (filter) {
+                LibraryFilter.ALL -> true
+                LibraryFilter.READING -> book.statusEnum == ReadStatus.CURRENTLY_READING
+                LibraryFilter.TO_READ -> book.statusEnum == ReadStatus.TO_READ
+                LibraryFilter.READ -> book.statusEnum == ReadStatus.READ
+                LibraryFilter.DNF -> book.statusEnum == ReadStatus.DNF
+                LibraryFilter.OWNED -> book.owned
+            }
+            val matchesMood = mood == null || book.moodList.contains(mood.lowercase(Locale.US))
+            val matchesQuery = trimmedQuery.isEmpty() ||
+                book.title.lowercase(Locale.US).contains(trimmedQuery) ||
+                book.authors.lowercase(Locale.US).contains(trimmedQuery) ||
+                book.tags.lowercase(Locale.US).contains(trimmedQuery) ||
+                book.moods.lowercase(Locale.US).contains(trimmedQuery) ||
+                book.isbnUid.lowercase(Locale.US).contains(trimmedQuery)
+
+            matchesFilter && matchesMood && matchesQuery
+        }.let { list ->
+            when (sort) {
+                SortOption.RECENTLY_ADDED -> list.sortedByDescending { it.updatedAt }
+                SortOption.TITLE -> list.sortedBy { it.title.lowercase(Locale.US) }
+                SortOption.AUTHOR -> list.sortedBy { it.primaryAuthor.lowercase(Locale.US) }
+                SortOption.HIGHEST_RATED -> list.sortedByDescending { it.starRating ?: -1.0 }
+                SortOption.LAST_READ -> list.sortedByDescending { it.lastDateRead.ifBlank { "0000" } }
+            }
+        }
+
+        LibraryUiState(
+            allBooks = books,
+            filteredBooks = filtered,
+            currentlyReading = books.filter { it.statusEnum == ReadStatus.CURRENTLY_READING },
+            selectedFilter = filter,
+            selectedMood = mood,
+            sortOption = sort,
+            filterQuery = query,
+            insights = repository.computeInsights(books),
+            isImporting = importing
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = LibraryUiState()
+    )
+
+    fun setLibraryFilter(filter: LibraryFilter) {
+        selectedFilter.value = filter
+    }
+
+    fun setMoodFilter(mood: String?) {
+        selectedMood.value = mood
+    }
+
+    fun setSortOption(option: SortOption) {
+        sortOption.value = option
+    }
+
+    fun setFilterQuery(query: String) {
+        filterQuery.value = query
+    }
+
+    fun saveBook(book: BookEntity, onSaved: (() -> Unit)? = null) {
+        viewModelScope.launch {
+            repository.saveBook(book)
+            _events.emit(UiEvent.Snackbar("Saved \"${book.title}\""))
+            onSaved?.invoke()
+        }
+    }
+
+    fun incrementProgress(book: BookEntity, deltaPages: Int) {
+        if (book.pageCount <= 0) return
+        val next = (book.currentPage + deltaPages).coerceIn(0, book.pageCount)
+        val finished = next >= book.pageCount
+        viewModelScope.launch {
+            val updated = book.copy(
+                currentPage = next,
+                readStatus = if (finished) ReadStatus.READ.csvValue else book.readStatus,
+                readCount = if (finished && book.readCount == 0) 1 else book.readCount,
+                lastDateRead = if (finished) FolioRepository.todayIso() else book.lastDateRead,
+                updatedAt = System.currentTimeMillis()
+            )
+            repository.saveBook(updated)
+            if (finished) {
+                _events.emit(UiEvent.Snackbar("Finished \"${book.title}\"!"))
+            }
+        }
+    }
+
+    fun markFinished(book: BookEntity) {
+        viewModelScope.launch {
+            val updated = book.copy(
+                readStatus = ReadStatus.READ.csvValue,
+                currentPage = if (book.pageCount > 0) book.pageCount else book.currentPage,
+                readCount = book.readCount.coerceAtLeast(1),
+                lastDateRead = FolioRepository.todayIso(),
+                updatedAt = System.currentTimeMillis()
+            )
+            repository.saveBook(updated)
+            _events.emit(UiEvent.Snackbar("Moved \"${book.title}\" to Read"))
+        }
+    }
+
+    fun deleteBook(book: BookEntity) {
+        viewModelScope.launch {
+            repository.deleteBook(book)
+            _events.emit(UiEvent.Snackbar("Removed \"${book.title}\"", undoBook = book))
+        }
+    }
+
+    fun restoreBook(book: BookEntity) {
+        viewModelScope.launch {
+            repository.saveBook(book.copy(id = 0L))
+        }
+    }
+
+    fun clearLibrary() {
+        viewModelScope.launch {
+            repository.clearLibrary()
+            _events.emit(UiEvent.Snackbar("Library cleared"))
+        }
+    }
+
+    // StoryGraph CSV Import / Export
+    fun importCsvText(rawCsv: String) {
+        viewModelScope.launch {
+            isImporting.value = true
+            val result = repository.importStoryGraphCsv(rawCsv)
+            isImporting.value = false
+            _lastImportResult.value = result
+            val msg = result.errorMessage ?: buildString {
+                append("Imported ${result.importedCount} new")
+                if (result.updatedCount > 0) append(", updated ${result.updatedCount}")
+                append(" from StoryGraph CSV")
+            }
+            _events.emit(UiEvent.Snackbar(msg))
+        }
+    }
+
+    fun dismissImportResult() {
+        _lastImportResult.value = null
+    }
+
+    suspend fun generateExportCsv(): String = repository.exportStoryGraphCsv()
+
+    fun shareExportCsv() {
+        viewModelScope.launch {
+            val csv = repository.exportStoryGraphCsv()
+            _events.emit(UiEvent.CsvReadyToShare(csv))
+        }
+    }
+
+    // Live Open Library Search
+    fun onSearchQueryChange(newQuery: String) {
+        _searchQuery.value = newQuery
+        searchJob?.cancel()
+        if (newQuery.trim().length < 2) {
+            if (newQuery.isBlank()) _searchState.value = SearchUiState.Idle
+            return
+        }
+        searchJob = viewModelScope.launch {
+            delay(450)
+            executeSearch(newQuery)
+        }
+    }
+
+    fun setSearchFilter(filter: SearchFilter) {
+        _searchFilter.value = filter
+        if (_searchQuery.value.trim().length >= 2) {
+            submitSearch()
+        }
+    }
+
+    fun submitSearch(explicitQuery: String? = null) {
+        val target = explicitQuery ?: _searchQuery.value
+        if (explicitQuery != null) _searchQuery.value = explicitQuery
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
+            executeSearch(target)
+        }
+    }
+
+    private suspend fun executeSearch(query: String) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) {
+            _searchState.value = SearchUiState.Idle
+            return
+        }
+        _searchState.value = SearchUiState.Loading
+        val result = repository.searchOpenLibrary(trimmed, _searchFilter.value)
+        _searchState.value = result.fold(
+            onSuccess = { list -> SearchUiState.Success(list, trimmed) },
+            onFailure = { error ->
+                SearchUiState.Error(
+                    error.localizedMessage?.takeIf { it.isNotBlank() }
+                        ?: "Couldn't reach Open Library. Check your connection and retry."
+                )
+            }
+        )
+    }
+
+    fun loadWorkDescription(workKey: String) {
+        _previewDescription.value = ""
+        if (workKey.isBlank()) return
+        viewModelScope.launch {
+            _isLoadingDescription.value = true
+            _previewDescription.value = repository.fetchWorkDescription(workKey)
+            _isLoadingDescription.value = false
+        }
+    }
+
+    fun addSearchResult(
+        result: SearchBookResult,
+        status: ReadStatus,
+        format: BookFormat,
+        owned: Boolean
+    ) {
+        viewModelScope.launch {
+            val enriched = result.copy(description = result.description.ifBlank { _previewDescription.value })
+            repository.addSearchResult(enriched, status, format, owned)
+            _events.emit(UiEvent.Snackbar("Added \"${result.title}\" to ${status.label}"))
+        }
+    }
+
+    // Appearance preferences
+    fun setDynamicColor(enabled: Boolean) {
+        viewModelScope.launch { repository.setDynamicColor(enabled) }
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        viewModelScope.launch { repository.setThemeMode(mode) }
+    }
+
+    class Factory(private val repository: FolioRepository) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            return FolioViewModel(repository) as T
+        }
+    }
+}
