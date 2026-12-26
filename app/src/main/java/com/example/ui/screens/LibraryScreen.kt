@@ -542,7 +542,7 @@ fun LibraryScreen(
                             showSeriesOrderBadge = false,
                             onBookClick = onBookClick,
                             onCoverLoadFailed = onCoverLoadFailed,
-                            modifier = Modifier.padding(bottom = 20.dp)
+                            modifier = Modifier.padding(bottom = 30.dp)
                         )
                     }
                 }
@@ -571,7 +571,7 @@ fun LibraryScreen(
                             showSeriesOrderBadge = shelf.isSeries,
                             onBookClick = onBookClick,
                             onCoverLoadFailed = onCoverLoadFailed,
-                            modifier = Modifier.padding(bottom = 20.dp)
+                            modifier = Modifier.padding(bottom = 30.dp)
                         )
                     }
                 }
@@ -600,7 +600,7 @@ fun LibraryScreen(
                             showSeriesOrderBadge = shelf.isSeries,
                             onBookClick = onBookClick,
                             onCoverLoadFailed = onCoverLoadFailed,
-                            modifier = Modifier.padding(bottom = 20.dp)
+                            modifier = Modifier.padding(bottom = 30.dp)
                         )
                     }
                 }
@@ -861,7 +861,7 @@ private fun SectionHeading(
 ) {
     Text(
         text = title,
-        style = MaterialTheme.typography.headlineSmall,
+        style = MaterialTheme.typography.headlineMedium,
         color = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.padding(
             start = 20.dp,
