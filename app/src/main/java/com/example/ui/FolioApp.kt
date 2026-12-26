@@ -224,10 +224,7 @@ fun FolioApp(viewModel: FolioViewModel) {
         when {
             target < 0L -> {
                 if (controller.hasPreviousMediaItem()) {
-                    val prevIndex = controller.currentMediaItemIndex - 1
-                    val prevDur = controller.getMediaItemAt(prevIndex).localConfiguration?.durationMs ?: 0L
-                    val pos = if (prevDur > 0L) (prevDur + target).coerceAtLeast(0L) else 0L
-                    controller.seekTo(prevIndex, pos)
+                    controller.seekTo(controller.currentMediaItemIndex - 1, 0L)
                 } else {
                     controller.seekTo(0L)
                 }
