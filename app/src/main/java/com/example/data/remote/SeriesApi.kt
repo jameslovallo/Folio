@@ -40,6 +40,8 @@ object WikidataSeriesClient {
         }
         OkHttpClient.Builder()
             .addInterceptor(ua)
+            .addNetworkInterceptor(com.example.data.FolioHttpCache.offlineFriendlyApiCacheInterceptor)
+            .apply { com.example.data.FolioHttpCache.apiCache?.let { cache(it) } }
             .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .build()

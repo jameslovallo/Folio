@@ -19,6 +19,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
+        com.example.data.FolioHttpCache.install(applicationContext)
+        com.example.data.FolioImageLoader.install(applicationContext)
+
         val database = FolioDatabase.getInstance(applicationContext)
         val preferencesRepo = PreferencesRepository(applicationContext)
         val repository = FolioRepository(

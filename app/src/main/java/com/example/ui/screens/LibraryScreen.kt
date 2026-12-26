@@ -79,6 +79,7 @@ private data class AuthorSection(
 fun LibraryScreen(
     books: List<BookEntity>,
     onBookClick: (BookEntity) -> Unit,
+    onCoverLoadFailed: (BookEntity) -> Unit,
     onAddManualBook: () -> Unit,
     onImportCsv: () -> Unit,
     onNavigateToDiscover: () -> Unit,
@@ -90,10 +91,10 @@ fun LibraryScreen(
             .sortedByDescending { it.updatedAt }
     }
     val toReadAuthors = remember(books) {
-        groupByAuthorAndSeriesShelves(books.filter { it.statusEnum == ReadStatus.TO_READ })
+        groupByAuthorWithUniqueSeriesShelves(books.filter { it.statusEnum == ReadStatus.TO_READ })
     }
     val readAuthors = remember(books) {
-        groupByAuthorAndSeriesShelves(books.filter { it.statusEnum == ReadStatus.READ })
+        groupByAuthorWithUniqueSeriesShelves(books.filter { it.statusEnum == ReadStatus.READ })
     }
 
     val primaryShelfTint = MaterialTheme.colorScheme.primaryContainer
@@ -153,12 +154,13 @@ fun LibraryScreen(
                             showProgress = true,
                             showSeriesOrderBadge = false,
                             onBookClick = onBookClick,
+                            onCoverLoadFailed = onCoverLoadFailed,
                             modifier = Modifier.padding(bottom = 20.dp)
                         )
                     }
                 }
 
-                // 2. To Read: grouped by Author (A–Z), each series on its own scrolling shelf + Standalone shelf
+                // 2. To Read: grouped by Author (A–Z); each series strictly has ONE horizontal scrolling shelf in release order
                 if (toReadAuthors.isNotEmpty()) {
                     item(key = "section_to_read_header") {
                         SectionHeading(
@@ -184,13 +186,14 @@ fun LibraryScreen(
                                 showProgress = false,
                                 showSeriesOrderBadge = shelf.isSeries,
                                 onBookClick = onBookClick,
+                                onCoverLoadFailed = onCoverLoadFailed,
                                 modifier = Modifier.padding(bottom = 18.dp)
                             )
                         }
                     }
                 }
 
-                // 3. Read: same Author -> scrolling series shelf layout
+                // 3. Read: same Author -> unique release-ordered scrolling series shelf layout
                 if (readAuthors.isNotEmpty()) {
                     item(key = "section_read_header") {
                         SectionHeading(
@@ -216,6 +219,7 @@ fun LibraryScreen(
                                 showProgress = false,
                                 showSeriesOrderBadge = shelf.isSeries,
                                 onBookClick = onBookClick,
+                                onCoverLoadFailed = onCoverLoadFailed,
                                 modifier = Modifier.padding(bottom = 18.dp)
                             )
                         }
@@ -229,56 +233,137 @@ fun LibraryScreen(
 private val ShelfGroup.formattedLabel: String
     get() = if (isSeries && earliestYear != null) "$label · $earliestYear" else label
 
-private fun groupByAuthorAndSeriesShelves(books: List<BookEntity>): List<AuthorSection> {
+/**
+ * Guarantees every series appears on strictly ONE horizontal scrolling shelf within a section,
+ * even if books in that series have different authors or slightly different series formatting.
+ * Books on each shelf are sorted strictly in release order (earliest publish year first,
+ * then seriesOrder, then title).
+ */
+private fun groupByAuthorWithUniqueSeriesShelves(books: List<BookEntity>): List<AuthorSection> {
     if (books.isEmpty()) return emptyList()
 
-    return books
-        .groupBy { it.primaryAuthor.trim().lowercase(Locale.US) }
-        .entries
-        .sortedBy { it.key }
-        .map { (authorKey, authorBooks) ->
-            val displayAuthor = authorBooks.first().primaryAuthor.trim()
-            val shelves = authorBooks
-                .groupBy { it.series.trim().lowercase(Locale.US) }
-                .entries
-                .map { (seriesKey, groupBooks) ->
-                    val isSeries = seriesKey.isNotEmpty()
-                    val displayLabel = if (isSeries) {
-                        groupBooks.first().series.trim()
-                    } else {
-                        "Standalone"
-                    }
-                    val earliestYear = groupBooks.mapNotNull { it.firstPublishYear }.minOrNull()
-                    val orderedBooks = groupBooks.sortedWith(
-                        compareBy<BookEntity>(
-                            { if (isSeries) (it.seriesOrder ?: Double.MAX_VALUE) else Double.MAX_VALUE },
-                            { it.firstPublishYear ?: Int.MAX_VALUE },
-                            { it.title.lowercase(Locale.US) }
-                        )
-                    )
-                    ShelfGroup(
-                        key = seriesKey.ifEmpty { "standalone" },
-                        label = displayLabel,
-                        isSeries = isSeries,
-                        earliestYear = if (isSeries) earliestYear else null,
-                        books = orderedBooks
-                    )
-                }
-                .sortedWith(
-                    compareBy<ShelfGroup>(
-                        { if (it.isSeries) 0 else 1 },
-                        { it.earliestYear ?: Int.MAX_VALUE },
-                        { it.label.lowercase(Locale.US) }
-                    )
-                )
+    val seriesBooks = books.filter { it.series.isNotBlank() || it.seriesId.isNotBlank() }
+    val standaloneBooks = books.filter { it.series.isBlank() && it.seriesId.isBlank() }
 
+    // Bridge normalized series names to seriesIds so tagged & untagged entries merge into one shelf
+    val nameToSeriesId = mutableMapOf<String, String>()
+    seriesBooks.forEach { book ->
+        val normName = normalizeSeriesKey(book.series)
+        val cleanId = book.seriesId.trim().uppercase(Locale.US)
+        if (normName.isNotEmpty() && cleanId.isNotEmpty() && normName !in nameToSeriesId) {
+            nameToSeriesId[normName] = cleanId
+        }
+    }
+
+    val shelvesByAuthor = mutableMapOf<String, MutableList<ShelfGroup>>()
+    val authorDisplayNames = mutableMapOf<String, String>()
+
+    // 1. Build exactly one shelf per unique series across the entire section
+    val groupedSeries = seriesBooks.groupBy { book ->
+        val cleanId = book.seriesId.trim().uppercase(Locale.US)
+        val normName = normalizeSeriesKey(book.series)
+        when {
+            cleanId.isNotEmpty() -> "series_id:$cleanId"
+            normName in nameToSeriesId -> "series_id:${nameToSeriesId[normName]}"
+            normName.isNotEmpty() -> "series_name:$normName"
+            else -> "series_raw:${book.series.trim().lowercase(Locale.US)}"
+        }
+    }
+
+    groupedSeries.forEach { (seriesKey, groupBooks) ->
+        // Assign the single series shelf under its primary (most frequent) author
+        val ownerKey = groupBooks
+            .groupingBy { it.primaryAuthor.trim().lowercase(Locale.US) }
+            .eachCount()
+            .entries
+            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+            .first()
+            .key
+
+        val ownerDisplay = groupBooks
+            .firstOrNull { it.primaryAuthor.trim().lowercase(Locale.US) == ownerKey }
+            ?.primaryAuthor?.trim()
+            ?: groupBooks.first().primaryAuthor.trim()
+        authorDisplayNames.putIfAbsent(ownerKey, ownerDisplay)
+
+        val displaySeriesLabel = groupBooks
+            .map { it.series.trim() }
+            .filter { it.isNotEmpty() }
+            .groupingBy { it }
+            .eachCount()
+            .entries
+            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key.length })
+            .firstOrNull()?.key ?: "Series"
+
+        val earliestYear = groupBooks.mapNotNull { it.firstPublishYear }.minOrNull()
+        val releaseOrdered = groupBooks.sortedWith(
+            compareBy<BookEntity>(
+                { it.firstPublishYear ?: Int.MAX_VALUE },
+                { it.seriesOrder ?: Double.MAX_VALUE },
+                { it.title.lowercase(Locale.US) }
+            )
+        )
+
+        shelvesByAuthor.getOrPut(ownerKey) { mutableListOf() }.add(
+            ShelfGroup(
+                key = seriesKey,
+                label = displaySeriesLabel,
+                isSeries = true,
+                earliestYear = earliestYear,
+                books = releaseOrdered
+            )
+        )
+    }
+
+    // 2. Group standalones per author onto one Standalone shelf in release order
+    standaloneBooks
+        .groupBy { it.primaryAuthor.trim().lowercase(Locale.US) }
+        .forEach { (authorKey, groupBooks) ->
+            authorDisplayNames.putIfAbsent(authorKey, groupBooks.first().primaryAuthor.trim())
+            val releaseOrdered = groupBooks.sortedWith(
+                compareBy<BookEntity>(
+                    { it.firstPublishYear ?: Int.MAX_VALUE },
+                    { it.title.lowercase(Locale.US) }
+                )
+            )
+            shelvesByAuthor.getOrPut(authorKey) { mutableListOf() }.add(
+                ShelfGroup(
+                    key = "standalone",
+                    label = "Standalone",
+                    isSeries = false,
+                    earliestYear = null,
+                    books = releaseOrdered
+                )
+            )
+        }
+
+    // 3. Sort authors A–Z; within each author sort series shelves by earliest release year, Standalone last
+    return shelvesByAuthor.entries
+        .sortedBy { it.key }
+        .map { (authorKey, shelves) ->
+            val orderedShelves = shelves.sortedWith(
+                compareBy<ShelfGroup>(
+                    { if (it.isSeries) 0 else 1 },
+                    { it.earliestYear ?: Int.MAX_VALUE },
+                    { it.label.lowercase(Locale.US) }
+                )
+            )
             AuthorSection(
                 key = authorKey,
-                author = displayAuthor,
-                shelves = shelves
+                author = authorDisplayNames[authorKey].orEmpty().ifBlank { "Unknown Author" },
+                shelves = orderedShelves
             )
         }
 }
+
+private fun normalizeSeriesKey(raw: String): String =
+    raw.trim()
+        .lowercase(Locale.US)
+        .replace(Regex("\\s*[;,(]?\\s*(book|vol\\.?|volume|#)\\s*\\d+.*$"), "")
+        .replace(Regex("^(the|a|an)\\s+"), "")
+        .replace(Regex("[^a-z0-9\\s]"), "")
+        .replace(Regex("\\s+"), " ")
+        .trim()
 
 @Composable
 private fun SectionHeading(
@@ -324,6 +409,7 @@ private fun ScrollingBookshelf(
     showProgress: Boolean,
     showSeriesOrderBadge: Boolean,
     onBookClick: (BookEntity) -> Unit,
+    onCoverLoadFailed: (BookEntity) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val surfaceHigh = MaterialTheme.colorScheme.surfaceContainerHigh
@@ -348,6 +434,7 @@ private fun ScrollingBookshelf(
                     showProgress = showProgress,
                     showSeriesOrderBadge = showSeriesOrderBadge,
                     onClick = { onBookClick(book) },
+                    onCoverLoadFailed = { onCoverLoadFailed(book) },
                     modifier = Modifier
                         .width(coverWidth)
                         .height(coverHeight)
@@ -437,6 +524,7 @@ private fun ShelfBookCell(
     showProgress: Boolean,
     showSeriesOrderBadge: Boolean,
     onClick: () -> Unit,
+    onCoverLoadFailed: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val coverShape = RoundedCornerShape(
@@ -462,6 +550,7 @@ private fun ShelfBookCell(
             author = book.primaryAuthor,
             coverUrl = book.effectiveCoverUrl,
             cornerRadius = 0.dp,
+            onImageError = onCoverLoadFailed,
             modifier = Modifier.fillMaxSize()
         )
         if (showSeriesOrderBadge && book.seriesOrder != null) {

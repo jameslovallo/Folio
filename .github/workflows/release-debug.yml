@@ -71,18 +71,59 @@ jobs:
             fi
           fi
 
+      - name: Compute next release version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          RELEASE_TAGS="$(gh release list --limit 100 --json tagName,isDraft --jq '.[] | select(.isDraft | not) | .tagName' 2>/dev/null || true)"
+          RELEASE_TAGS="$RELEASE_TAGS" python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import os, re, pathlib
+
+          def parse_ver(raw):
+              parts = [int(p) for p in raw.split(".")]
+              while len(parts) < 3:
+                  parts.append(0)
+              return tuple(parts[:3])
+
+          gradle_text = pathlib.Path("app/build.gradle.kts").read_text(encoding="utf-8")
+          m = re.search(r'versionName\s*=.*?"(\d+(?:\.\d+){0,2})"', gradle_text)
+          base_ver = parse_ver(m.group(1)) if m else (1, 0, 0)
+
+          candidates = [base_ver]
+          for line in os.environ.get("RELEASE_TAGS", "").splitlines():
+              tag = line.strip()
+              tm = re.fullmatch(r'v?(\d+\.\d+\.\d+)', tag)
+              if tm:
+                  candidates.append(parse_ver(tm.group(1)))
+
+          major, minor, patch = max(candidates)
+          next_major, next_minor, next_patch = major, minor, patch + 1
+          version_name = f"{next_major}.{next_minor}.{next_patch}"
+          version_code = next_major * 1_000_000 + next_minor * 1_000 + next_patch
+
+          print(f"version_name={version_name}")
+          print(f"version_code={version_code}")
+          print(f"tag=v{version_name}")
+          PY
+
       - name: Build Signed Release APK
         if: steps.signing.outputs.has_release_signing == 'true'
         env:
           KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD || vars.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || vars.KEY_PASSWORD }}
+          APP_VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          APP_VERSION_CODE: ${{ steps.version.outputs.version_code }}
         run: |
           chmod +x gradlew
           ./gradlew :app:assembleRelease --stacktrace
 
       - name: Build Debug APK
         if: steps.signing.outputs.has_release_signing != 'true'
+        env:
+          APP_VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          APP_VERSION_CODE: ${{ steps.version.outputs.version_code }}
         run: |
           chmod +x gradlew
           ./gradlew :app:assembleDebug --stacktrace
@@ -90,20 +131,19 @@ jobs:
       - name: Prepare APK artifact
         id: apk
         run: |
+          VER="${{ steps.version.outputs.version_name }}"
           if [ "${{ steps.signing.outputs.has_release_signing }}" = "true" ]; then
             SRC="app/build/outputs/apk/release/app-release.apk"
-            OUT="Folio-release-build-${{ github.run_number }}.apk"
-            TAG="release-build-${{ github.run_number }}"
-            TITLE="Folio Release Build #${{ github.run_number }}"
+            OUT="Folio-${VER}.apk"
+            TITLE="Folio v${VER}"
           else
             SRC="app/build/outputs/apk/debug/app-debug.apk"
-            OUT="Folio-debug-build-${{ github.run_number }}.apk"
-            TAG="debug-build-${{ github.run_number }}"
-            TITLE="Folio Debug Build #${{ github.run_number }}"
+            OUT="Folio-debug-${VER}.apk"
+            TITLE="Folio v${VER} (Debug)"
           fi
           cp "$SRC" "$OUT"
           echo "path=$OUT" >> "$GITHUB_OUTPUT"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "tag=${{ steps.version.outputs.tag }}" >> "$GITHUB_OUTPUT"
           echo "title=$TITLE" >> "$GITHUB_OUTPUT"
 
       - name: Clean up decoded release keystore

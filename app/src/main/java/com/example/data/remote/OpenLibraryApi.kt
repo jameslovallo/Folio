@@ -88,10 +88,17 @@ object OpenLibraryClient {
     }
 
     private val okHttpClient: OkHttpClient by lazy {
+        val dispatcher = okhttp3.Dispatcher().apply {
+            maxRequests = 16
+            maxRequestsPerHost = 6
+        }
         OkHttpClient.Builder()
+            .dispatcher(dispatcher)
             .addInterceptor(userAgentInterceptor)
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
+            .addNetworkInterceptor(com.example.data.FolioHttpCache.offlineFriendlyApiCacheInterceptor)
+            .apply { com.example.data.FolioHttpCache.apiCache?.let { cache(it) } }
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(18, TimeUnit.SECONDS)
             .build()
     }
 

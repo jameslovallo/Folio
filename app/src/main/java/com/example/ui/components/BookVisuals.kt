@@ -59,7 +59,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import coil.compose.SubcomposeAsyncImage
+import coil.request.CachePolicy
+import coil.request.ImageRequest
+import coil.size.Precision
+import com.example.data.FolioImageLoader
 import com.example.data.model.ReadStatus
 import com.example.ui.theme.FrauncesFontFamily
 import com.example.ui.theme.LocalFolioChartColors
@@ -75,14 +81,30 @@ fun BookCoverArt(
     author: String,
     coverUrl: String,
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 14.dp
+    cornerRadius: Dp = 14.dp,
+    onImageError: (() -> Unit)? = null
 ) {
     val shape = RoundedCornerShape(cornerRadius)
     if (coverUrl.isNotBlank()) {
+        val context = LocalContext.current
+        val request = remember(coverUrl, context) {
+            ImageRequest.Builder(context)
+                .data(coverUrl)
+                .memoryCacheKey(coverUrl)
+                .diskCacheKey(coverUrl)
+                .memoryCachePolicy(CachePolicy.ENABLED)
+                .diskCachePolicy(CachePolicy.ENABLED)
+                .networkCachePolicy(CachePolicy.ENABLED)
+                .size(FolioImageLoader.COVER_TARGET_WIDTH_PX, FolioImageLoader.COVER_TARGET_HEIGHT_PX)
+                .precision(Precision.INEXACT)
+                .crossfade(false)
+                .build()
+        }
         SubcomposeAsyncImage(
-            model = coverUrl,
+            model = request,
             contentDescription = "$title cover",
             contentScale = ContentScale.Crop,
+            onError = if (onImageError != null) { _ -> onImageError() } else null,
             modifier = modifier
                 .clip(shape)
                 .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), shape),

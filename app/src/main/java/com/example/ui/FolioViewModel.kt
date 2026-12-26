@@ -3,6 +3,7 @@ package com.example.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.data.FolioImageLoader
 import com.example.data.FolioRepository
 import com.example.data.local.UserPreferences
 import com.example.data.model.BookEntity
@@ -16,6 +17,9 @@ import com.example.data.model.SearchFilter
 import com.example.data.model.SortOption
 import com.example.data.model.ThemeMode
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,6 +30,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import java.util.Locale
 
 sealed interface SearchUiState {
@@ -90,11 +96,12 @@ class FolioViewModel(
     private var searchJob: Job? = null
     private var coverEnrichJob: Job? = null
     private val attemptedCoverIds = mutableSetOf<Long>()
+    private val failedCoverRetryIds = mutableSetOf<Long>()
     @Volatile private var latestBooks: List<BookEntity> = emptyList()
 
     val userPreferences: StateFlow<UserPreferences> = repository.userPreferences.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
+        started = SharingStarted.Eagerly,
         initialValue = UserPreferences()
     )
 
@@ -102,30 +109,93 @@ class FolioViewModel(
         viewModelScope.launch {
             repository.allBooks.collect { books ->
                 latestBooks = books
+                val prioritized = sortBooksForAboveTheFold(books)
+                FolioImageLoader.prefetchCovers(
+                    urls = prioritized.map { it.effectiveCoverUrl },
+                    maxCount = 80
+                )
                 scheduleCoverEnrichment()
             }
         }
     }
 
+    private fun sortBooksForAboveTheFold(books: List<BookEntity>): List<BookEntity> =
+        books.sortedWith(
+            compareBy<BookEntity>(
+                {
+                    when (it.statusEnum) {
+                        ReadStatus.CURRENTLY_READING -> 0
+                        ReadStatus.TO_READ -> 1
+                        ReadStatus.READ -> 2
+                        ReadStatus.DNF -> 3
+                    }
+                },
+                { if (it.statusEnum == ReadStatus.CURRENTLY_READING) -it.updatedAt else 0L },
+                { if (it.statusEnum != ReadStatus.CURRENTLY_READING) it.primaryAuthor.trim().lowercase(Locale.US) else "" },
+                { it.firstPublishYear ?: Int.MAX_VALUE },
+                { it.title.lowercase(Locale.US) }
+            )
+        )
+
     private fun scheduleCoverEnrichment() {
         if (coverEnrichJob?.isActive == true) return
         coverEnrichJob = viewModelScope.launch {
             while (true) {
-                val next = latestBooks
+                val pending = sortBooksForAboveTheFold(latestBooks)
                     .filter { it.id != 0L && it.coverUrl.isBlank() && it.id !in attemptedCoverIds }
-                    .sortedBy { book ->
-                        when (book.statusEnum) {
-                            ReadStatus.CURRENTLY_READING -> 0
-                            ReadStatus.TO_READ -> 1
-                            ReadStatus.READ -> 2
-                            ReadStatus.DNF -> 3
+                if (pending.isEmpty()) break
+
+                // Aggressively load above-the-fold books first (4 parallel, no delay)
+                val aboveTheFold = pending.take(16)
+                aboveTheFold.forEach { attemptedCoverIds.add(it.id) }
+                val fastGate = Semaphore(4)
+                coroutineScope {
+                    aboveTheFold.map { book ->
+                        async {
+                            fastGate.withPermit {
+                                val updated = repository.enrichBookMetadata(
+                                    book = book,
+                                    allowWikidataFallback = true
+                                )
+                                if (!updated && book.effectiveCoverUrl.isNotBlank()) {
+                                    FolioImageLoader.prefetchCovers(listOf(book.effectiveCoverUrl), maxCount = 1)
+                                }
+                            }
                         }
+                    }.awaitAll()
+                }
+
+                // Stream remaining below-the-fold books gently in parallel (2 concurrent)
+                val rest = pending.drop(16)
+                if (rest.isNotEmpty()) {
+                    rest.forEach { attemptedCoverIds.add(it.id) }
+                    val slowGate = Semaphore(2)
+                    coroutineScope {
+                        rest.map { book ->
+                            async {
+                                slowGate.withPermit {
+                                    repository.enrichBookMetadata(
+                                        book = book,
+                                        allowWikidataFallback = true
+                                    )
+                                    delay(80)
+                                }
+                            }
+                        }.awaitAll()
                     }
-                    .firstOrNull() ?: break
-                attemptedCoverIds.add(next.id)
-                repository.enrichBookMetadata(next)
-                delay(180)
+                }
             }
+        }
+    }
+
+    fun onCoverLoadFailed(book: BookEntity) {
+        if (book.id == 0L || !failedCoverRetryIds.add(book.id)) return
+        viewModelScope.launch {
+            repository.enrichBookMetadata(
+                book = book.copy(coverUrl = ""),
+                forceReplaceCover = true,
+                allowWikidataFallback = true
+            )
         }
     }
 
@@ -180,7 +250,7 @@ class FolioViewModel(
         )
     }.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
+        started = SharingStarted.Eagerly,
         initialValue = LibraryUiState()
     )
 
@@ -205,7 +275,7 @@ class FolioViewModel(
             val savedId = repository.saveBook(book)
             if (book.coverUrl.isBlank() && savedId != 0L) {
                 attemptedCoverIds.remove(savedId)
-                repository.enrichBookMetadata(book.copy(id = savedId))
+                repository.enrichBookMetadata(book.copy(id = savedId), allowWikidataFallback = true)
             }
             _events.emit(UiEvent.Snackbar("Saved \"${book.title}\""))
             onSaved?.invoke()
@@ -217,7 +287,7 @@ class FolioViewModel(
         viewModelScope.launch {
             repository.markBookOpened(book.id)
             if (book.coverUrl.isBlank()) {
-                repository.enrichBookMetadata(book)
+                repository.enrichBookMetadata(book, allowWikidataFallback = true)
             }
         }
     }

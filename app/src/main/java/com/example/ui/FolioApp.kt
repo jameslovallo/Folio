@@ -252,6 +252,7 @@ fun FolioApp(viewModel: FolioViewModel) {
                                     editingBookId = book.id
                                     editorVisible = true
                                 },
+                                onCoverLoadFailed = viewModel::onCoverLoadFailed,
                                 onAddManualBook = {
                                     editingBookId = null
                                     editorVisible = true
