@@ -7,7 +7,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -1066,10 +1065,10 @@ private fun SeriesBookmarkRibbon(
     } else {
         seriesOrder.toString()
     }
-    // Inverse surface tokens give an opposite-tone ribbon; the outline in the
-    // text color keeps it legible on bright and dark covers.
-    val ribbonFill = MaterialTheme.colorScheme.inverseSurface
-    val ribbonContent = MaterialTheme.colorScheme.inverseOnSurface
+    // Light capsule colors from the active toolbar pill: warm light gray fill
+    // with dark content, no border.
+    val ribbonFill = Color(0xFFD6D3CE)
+    val ribbonContent = Color(0xFF2A2622)
     Box(
         contentAlignment = Alignment.TopCenter,
         modifier = modifier
@@ -1081,7 +1080,6 @@ private fun SeriesBookmarkRibbon(
             )
             .clip(BookmarkRibbonShape)
             .background(ribbonFill)
-            .border(1.dp, ribbonContent.copy(alpha = 0.75f), BookmarkRibbonShape)
             .widthIn(min = 24.dp)
             .padding(start = 5.dp, end = 5.dp, top = 4.dp, bottom = 10.dp)
     ) {
