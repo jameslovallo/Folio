@@ -139,6 +139,7 @@ data class BookEntity(
     val firstPublishYear: Int? = null,
     val series: String = "",
     val seriesId: String = "",
+    val seriesOrder: Double? = null,
     val updatedAt: Long = System.currentTimeMillis()
 ) {
     val statusEnum: ReadStatus get() = ReadStatus.fromCsv(readStatus)
@@ -237,6 +238,7 @@ data class SearchBookResult(
         firstPublishYear = firstPublishYear,
         series = series,
         seriesId = seriesId,
+        seriesOrder = seriesOrder,
         updatedAt = System.currentTimeMillis()
     )
 }

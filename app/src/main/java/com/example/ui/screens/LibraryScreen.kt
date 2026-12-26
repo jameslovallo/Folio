@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -75,12 +76,17 @@ import com.example.ui.LibraryUiState
 import com.example.ui.components.BookCoverArt
 import java.util.Locale
 
-private data class ShelfSection(
+private data class SeriesShelfGroup(
     val key: String,
-    val title: String,
-    val books: List<BookEntity>,
-    val tintColor: Color,
-    val showProgress: Boolean = false
+    val label: String?,
+    val isSeries: Boolean,
+    val earliestYear: Int?,
+    val books: List<BookEntity>
+)
+
+private data class AuthorShelfGroup(
+    val author: String,
+    val subGroups: List<SeriesShelfGroup>
 )
 
 @Composable
@@ -101,14 +107,18 @@ fun LibraryScreen(
     var sortMenuExpanded by remember { mutableStateOf(false) }
 
     val query = state.filterQuery.trim().lowercase(Locale.US)
-    val sortedMatchingBooks = remember(state.allBooks, state.sortOption, query) {
-        state.allBooks
-            .filter { book ->
-                query.isEmpty() ||
-                    book.title.lowercase(Locale.US).contains(query) ||
-                    book.authors.lowercase(Locale.US).contains(query) ||
-                    book.series.lowercase(Locale.US).contains(query)
-            }
+    val matchingBooks = remember(state.allBooks, query) {
+        state.allBooks.filter { book ->
+            query.isEmpty() ||
+                book.title.lowercase(Locale.US).contains(query) ||
+                book.authors.lowercase(Locale.US).contains(query) ||
+                book.series.lowercase(Locale.US).contains(query)
+        }
+    }
+
+    val readingBooks = remember(matchingBooks, state.sortOption) {
+        matchingBooks
+            .filter { it.statusEnum == ReadStatus.CURRENTLY_READING }
             .let { list ->
                 when (state.sortOption) {
                     SortOption.RECENTLY_ADDED -> list.sortedByDescending { it.updatedAt }
@@ -120,27 +130,18 @@ fun LibraryScreen(
             }
     }
 
-    val readingBooks = remember(sortedMatchingBooks) {
-        sortedMatchingBooks.filter { it.statusEnum == ReadStatus.CURRENTLY_READING }
+    val toReadGroups = remember(matchingBooks) {
+        groupByAuthorThenSeries(matchingBooks.filter { it.statusEnum == ReadStatus.TO_READ })
     }
-    val toReadBooks = remember(sortedMatchingBooks) {
-        sortedMatchingBooks.filter { it.statusEnum == ReadStatus.TO_READ }
+    val readGroups = remember(matchingBooks) {
+        groupByAuthorThenSeries(matchingBooks.filter { it.statusEnum == ReadStatus.READ })
     }
-    val readBooks = remember(sortedMatchingBooks) {
-        sortedMatchingBooks.filter { it.statusEnum == ReadStatus.READ }
-    }
+
+    val hasAnyVisible = readingBooks.isNotEmpty() || toReadGroups.isNotEmpty() || readGroups.isNotEmpty()
 
     val primaryShelfTint = MaterialTheme.colorScheme.primaryContainer
     val secondaryShelfTint = MaterialTheme.colorScheme.secondaryContainer
     val tertiaryShelfTint = MaterialTheme.colorScheme.tertiaryContainer
-
-    val sections = remember(readingBooks, toReadBooks, readBooks, primaryShelfTint, secondaryShelfTint, tertiaryShelfTint) {
-        listOf(
-            ShelfSection("reading", "Reading", readingBooks, primaryShelfTint, showProgress = true),
-            ShelfSection("to_read", "To Read", toReadBooks, secondaryShelfTint),
-            ShelfSection("read", "Read", readBooks, tertiaryShelfTint)
-        ).filter { it.books.isNotEmpty() }
-    }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val columns = when {
@@ -208,7 +209,7 @@ fun LibraryScreen(
                     Spacer(Modifier.height(16.dp))
                 }
 
-                if (sections.isEmpty()) {
+                if (!hasAnyVisible) {
                     item(key = "no_matches") {
                         Column(
                             modifier = Modifier
@@ -240,31 +241,32 @@ fun LibraryScreen(
                         }
                     }
                 } else {
-                    sections.forEachIndexed { sectionIndex, section ->
-                        item(key = "section_header_${section.key}") {
+                    // 1. Reading (ungrouped, top priority)
+                    if (readingBooks.isNotEmpty()) {
+                        item(key = "section_header_reading") {
                             Text(
-                                text = section.title,
+                                text = "Reading",
                                 style = MaterialTheme.typography.headlineSmall,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.padding(
                                     start = 20.dp,
                                     end = 20.dp,
-                                    top = if (sectionIndex == 0) 4.dp else 18.dp,
+                                    top = 4.dp,
                                     bottom = 12.dp
                                 )
                             )
                         }
-
-                        val rows = section.books.chunked(columns)
+                        val rows = readingBooks.chunked(columns)
                         itemsIndexed(
                             items = rows,
-                            key = { rowIdx, _ -> "shelf_${section.key}_$rowIdx" }
+                            key = { idx, _ -> "shelf_reading_$idx" }
                         ) { _, rowBooks ->
                             BookshelfGridRow(
                                 books = rowBooks,
                                 columns = columns,
-                                shelfTint = section.tintColor,
-                                showProgress = section.showProgress,
+                                shelfTint = primaryShelfTint,
+                                showProgress = true,
+                                showSeriesOrderBadge = false,
                                 onBookClick = onBookClick,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -273,10 +275,187 @@ fun LibraryScreen(
                             )
                         }
                     }
+
+                    // 2. To Read (Author A-Z -> Series by release date -> Reading order)
+                    if (toReadGroups.isNotEmpty()) {
+                        item(key = "section_header_to_read") {
+                            Text(
+                                text = "To Read",
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(
+                                    start = 20.dp,
+                                    end = 20.dp,
+                                    top = if (readingBooks.isEmpty()) 4.dp else 16.dp,
+                                    bottom = 6.dp
+                                )
+                            )
+                        }
+                        toReadGroups.forEach { authorGroup ->
+                            item(key = "to_read_author_${authorGroup.author}") {
+                                AuthorGroupLabel(author = authorGroup.author)
+                            }
+                            authorGroup.subGroups.forEach { subGroup ->
+                                if (subGroup.label != null) {
+                                    item(key = "to_read_sub_${authorGroup.author}_${subGroup.key}") {
+                                        SeriesGroupLabel(
+                                            label = subGroup.label,
+                                            year = subGroup.earliestYear,
+                                            isSeries = subGroup.isSeries
+                                        )
+                                    }
+                                }
+                                val rows = subGroup.books.chunked(columns)
+                                itemsIndexed(
+                                    items = rows,
+                                    key = { idx, _ -> "shelf_to_read_${authorGroup.author}_${subGroup.key}_$idx" }
+                                ) { _, rowBooks ->
+                                    BookshelfGridRow(
+                                        books = rowBooks,
+                                        columns = columns,
+                                        shelfTint = secondaryShelfTint,
+                                        showProgress = false,
+                                        showSeriesOrderBadge = subGroup.isSeries,
+                                        onBookClick = onBookClick,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp)
+                                            .padding(bottom = 14.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // 3. Read (Author A-Z -> Series by release date -> Reading order)
+                    if (readGroups.isNotEmpty()) {
+                        item(key = "section_header_read") {
+                            Text(
+                                text = "Read",
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(
+                                    start = 20.dp,
+                                    end = 20.dp,
+                                    top = if (readingBooks.isEmpty() && toReadGroups.isEmpty()) 4.dp else 16.dp,
+                                    bottom = 6.dp
+                                )
+                            )
+                        }
+                        readGroups.forEach { authorGroup ->
+                            item(key = "read_author_${authorGroup.author}") {
+                                AuthorGroupLabel(author = authorGroup.author)
+                            }
+                            authorGroup.subGroups.forEach { subGroup ->
+                                if (subGroup.label != null) {
+                                    item(key = "read_sub_${authorGroup.author}_${subGroup.key}") {
+                                        SeriesGroupLabel(
+                                            label = subGroup.label,
+                                            year = subGroup.earliestYear,
+                                            isSeries = subGroup.isSeries
+                                        )
+                                    }
+                                }
+                                val rows = subGroup.books.chunked(columns)
+                                itemsIndexed(
+                                    items = rows,
+                                    key = { idx, _ -> "shelf_read_${authorGroup.author}_${subGroup.key}_$idx" }
+                                ) { _, rowBooks ->
+                                    BookshelfGridRow(
+                                        books = rowBooks,
+                                        columns = columns,
+                                        shelfTint = tertiaryShelfTint,
+                                        showProgress = false,
+                                        showSeriesOrderBadge = subGroup.isSeries,
+                                        onBookClick = onBookClick,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp)
+                                            .padding(bottom = 14.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
     }
+}
+
+private fun groupByAuthorThenSeries(books: List<BookEntity>): List<AuthorShelfGroup> {
+    if (books.isEmpty()) return emptyList()
+
+    return books
+        .groupBy { it.primaryAuthor }
+        .entries
+        .sortedBy { it.key.lowercase(Locale.US) }
+        .map { (author, authorBooks) ->
+            val hasAnySeries = authorBooks.any { it.series.isNotBlank() }
+
+            val subGroups = authorBooks
+                .groupBy { it.series.trim().lowercase(Locale.US) }
+                .entries
+                .map { (seriesKey, groupBooks) ->
+                    val isSeries = seriesKey.isNotEmpty()
+                    val displayName = if (isSeries) {
+                        groupBooks.first().series.trim()
+                    } else if (hasAnySeries) {
+                        "Standalone"
+                    } else {
+                        null
+                    }
+                    val earliestYear = groupBooks.mapNotNull { it.firstPublishYear }.minOrNull()
+                    val orderedBooks = groupBooks.sortedWith(
+                        compareBy<BookEntity>(
+                            { if (isSeries) (it.seriesOrder ?: Double.MAX_VALUE) else Double.MAX_VALUE },
+                            { it.firstPublishYear ?: Int.MAX_VALUE },
+                            { it.title.lowercase(Locale.US) }
+                        )
+                    )
+                    SeriesShelfGroup(
+                        key = seriesKey.ifEmpty { "standalone" },
+                        label = displayName,
+                        isSeries = isSeries,
+                        earliestYear = if (isSeries) earliestYear else null,
+                        books = orderedBooks
+                    )
+                }
+                .sortedWith(
+                    compareBy<SeriesShelfGroup>(
+                        { if (it.isSeries) 0 else 1 },
+                        { it.earliestYear ?: Int.MAX_VALUE },
+                        { it.label.orEmpty().lowercase(Locale.US) }
+                    )
+                )
+
+            AuthorShelfGroup(author = author, subGroups = subGroups)
+        }
+}
+
+@Composable
+private fun AuthorGroupLabel(author: String) {
+    Text(
+        text = author,
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 6.dp)
+    )
+}
+
+@Composable
+private fun SeriesGroupLabel(
+    label: String,
+    year: Int?,
+    isSeries: Boolean
+) {
+    val text = if (year != null) "$label · $year" else label
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelMedium,
+        color = if (isSeries) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 8.dp)
+    )
 }
 
 @Composable
@@ -285,6 +464,7 @@ private fun BookshelfGridRow(
     columns: Int,
     shelfTint: Color,
     showProgress: Boolean,
+    showSeriesOrderBadge: Boolean,
     onBookClick: (BookEntity) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -308,6 +488,7 @@ private fun BookshelfGridRow(
                     ShelfBookCell(
                         book = book,
                         showProgress = showProgress,
+                        showSeriesOrderBadge = showSeriesOrderBadge,
                         onClick = { onBookClick(book) },
                         modifier = Modifier.weight(1f)
                     )
@@ -326,7 +507,6 @@ private fun BookshelfGridRow(
             val plankHeight = 9.dp.toPx()
             val radius = 5.dp.toPx()
 
-            // Soft underside shadow beneath the shelf plank
             drawRoundRect(
                 brush = Brush.verticalGradient(
                     colors = listOf(
@@ -341,7 +521,6 @@ private fun BookshelfGridRow(
                 cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
             )
 
-            // Main shelf plank blending Monet container tint with tonal surface
             drawRoundRect(
                 brush = Brush.verticalGradient(
                     colors = listOf(
@@ -356,7 +535,6 @@ private fun BookshelfGridRow(
                 cornerRadius = CornerRadius(radius, radius)
             )
 
-            // Subtle lower edge depth lip
             drawRoundRect(
                 color = surfaceHighest.copy(alpha = 0.65f),
                 topLeft = Offset(1.dp.toPx(), plankHeight - 2.5.dp.toPx()),
@@ -364,7 +542,6 @@ private fun BookshelfGridRow(
                 cornerRadius = CornerRadius(radius, radius)
             )
 
-            // Delicate top highlight sheen where covers meet the shelf
             drawLine(
                 color = surfaceLowest.copy(alpha = 0.55f),
                 start = Offset(radius, 0.8.dp.toPx()),
@@ -404,6 +581,7 @@ private fun BookshelfGridRow(
 private fun ShelfBookCell(
     book: BookEntity,
     showProgress: Boolean,
+    showSeriesOrderBadge: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -428,6 +606,27 @@ private fun ShelfBookCell(
             cornerRadius = 0.dp,
             modifier = Modifier.fillMaxSize()
         )
+        if (showSeriesOrderBadge && book.seriesOrder != null) {
+            val badgeText = if (book.seriesOrder % 1.0 == 0.0) {
+                "#${book.seriesOrder.toInt()}"
+            } else {
+                "#${book.seriesOrder}"
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(5.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f))
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = badgeText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
         if (showProgress && book.pageCount > 0 && book.currentPage > 0) {
             LinearProgressIndicator(
                 progress = { book.progressFraction },

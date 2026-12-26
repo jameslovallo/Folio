@@ -101,6 +101,7 @@ class FolioRepository(
                         firstPublishYear = existing.firstPublishYear,
                         series = existing.series,
                         seriesId = existing.seriesId,
+                        seriesOrder = existing.seriesOrder,
                         updatedAt = System.currentTimeMillis()
                     )
                     bookDao.updateBook(merged)
@@ -184,6 +185,7 @@ class FolioRepository(
                 firstPublishYear = existing.firstPublishYear ?: result.firstPublishYear,
                 series = existing.series.ifBlank { result.series },
                 seriesId = existing.seriesId.ifBlank { result.seriesId },
+                seriesOrder = existing.seriesOrder ?: result.seriesOrder,
                 updatedAt = System.currentTimeMillis()
             )
         } else {
@@ -216,6 +218,7 @@ class FolioRepository(
 
         var seriesName = wikidata?.seriesName.orEmpty().ifBlank { book.series }
         val seriesId = wikidata?.seriesId.orEmpty().ifBlank { book.seriesId }
+        val seriesOrder = wikidata?.seriesOrder ?: book.seriesOrder
 
         // 2. Fallback to Open Library subject:"series:..." if Wikidata had no match
         if (seriesName.isBlank()) {
@@ -238,13 +241,14 @@ class FolioRepository(
             }.getOrDefault("")
         }
 
-        if ((seriesName.isNotBlank() || seriesId.isNotBlank()) && book.id != 0L) {
+        if ((seriesName.isNotBlank() || seriesId.isNotBlank() || seriesOrder != null) && book.id != 0L) {
             val current = bookDao.getBookById(book.id)
             if (current != null) {
                 bookDao.updateBook(
                     current.copy(
                         series = current.series.ifBlank { seriesName },
                         seriesId = current.seriesId.ifBlank { seriesId },
+                        seriesOrder = current.seriesOrder ?: seriesOrder,
                         updatedAt = System.currentTimeMillis()
                     )
                 )

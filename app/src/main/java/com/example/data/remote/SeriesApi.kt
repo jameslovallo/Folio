@@ -11,7 +11,8 @@ import java.util.concurrent.TimeUnit
 
 data class ResolvedSeries(
     val seriesId: String,
-    val seriesName: String
+    val seriesName: String,
+    val seriesOrder: Double? = null
 )
 
 data class SeriesWorkPart(
@@ -82,13 +83,17 @@ object WikidataSeriesClient {
 
         // Prefer a literary work matching the author's last name that belongs to a series (P179)
         var bestSeriesId: String? = null
+        var bestOrder: Double? = null
         var fallbackSeriesId: String? = null
+        var fallbackOrder: Double? = null
 
         for (id in ids) {
             val entity = entities.optJSONObject(id) ?: continue
             val claims = entity.optJSONObject("claims") ?: continue
             val p179 = claims.optJSONArray("P179") ?: continue
-            val seriesId = extractEntityId(p179.optJSONObject(0)) ?: continue
+            val p179Stmt = p179.optJSONObject(0) ?: continue
+            val seriesId = extractEntityId(p179Stmt) ?: continue
+            val order = extractOrdinal(p179Stmt)
 
             val desc = descriptions[id].orEmpty()
             val looksLiterary = desc.contains("novel") || desc.contains("book") ||
@@ -99,13 +104,16 @@ object WikidataSeriesClient {
 
             if (authorLast.isNotEmpty() && desc.contains(authorLast)) {
                 bestSeriesId = seriesId
+                bestOrder = order
                 break
             } else if (fallbackSeriesId == null) {
                 fallbackSeriesId = seriesId
+                fallbackOrder = order
             }
         }
 
         val finalSeriesId = bestSeriesId ?: fallbackSeriesId ?: return null
+        val finalOrder = if (bestSeriesId != null) bestOrder else fallbackOrder
         val seriesJson = getJson(
             "action" to "wbgetentities",
             "ids" to finalSeriesId,
@@ -122,7 +130,11 @@ object WikidataSeriesClient {
             ?.takeIf { it.isNotBlank() }
             ?: return null
 
-        return ResolvedSeries(seriesId = finalSeriesId, seriesName = seriesName)
+        return ResolvedSeries(
+            seriesId = finalSeriesId,
+            seriesName = seriesName,
+            seriesOrder = finalOrder
+        )
     }
 
     fun fetchSeriesParts(seriesId: String): List<SeriesWorkPart> {
