@@ -52,13 +52,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.model.BookEntity
+import com.example.data.model.SearchFilter
 import com.example.ui.screens.BookEditorSheet
 import com.example.ui.screens.DiscoverScreen
 import com.example.ui.screens.InsightsScreen
 import com.example.ui.screens.LibraryScreen
-import com.example.ui.screens.StoryGraphBrowserScreen
 import com.example.ui.screens.StoryGraphSyncScreen
-import com.example.ui.screens.clearStoryGraphBrowserSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -92,8 +91,10 @@ fun FolioApp(viewModel: FolioViewModel) {
 
     var currentTab by rememberSaveable { mutableStateOf(FolioTab.LIBRARY) }
     var editorVisible by remember { mutableStateOf(false) }
-    var editingBook by remember { mutableStateOf<BookEntity?>(null) }
-    var showStoryGraphBrowser by remember { mutableStateOf(false) }
+    var editingBookId by remember { mutableStateOf<Long?>(null) }
+    val activeEditingBook = remember(editingBookId, libraryState.allBooks) {
+        editingBookId?.let { id -> libraryState.allBooks.find { it.id == id } }
+    }
 
     // Zero-permission SAF launchers for StoryGraph CSV import & export
     val importCsvLauncher = rememberLauncherForActivityResult(
@@ -177,7 +178,7 @@ fun FolioApp(viewModel: FolioViewModel) {
                 if (currentTab == FolioTab.LIBRARY && libraryState.allBooks.isNotEmpty()) {
                     ExtendedFloatingActionButton(
                         onClick = {
-                            editingBook = null
+                            editingBookId = null
                             editorVisible = true
                         },
                         icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
@@ -251,13 +252,13 @@ fun FolioApp(viewModel: FolioViewModel) {
                                 onSelectSort = viewModel::setSortOption,
                                 onFilterQueryChange = viewModel::setFilterQuery,
                                 onBookClick = { book ->
-                                    editingBook = book
+                                    editingBookId = book.id
                                     editorVisible = true
                                 },
                                 onIncrementProgress = viewModel::incrementProgress,
                                 onMarkFinished = viewModel::markFinished,
                                 onAddManualBook = {
-                                    editingBook = null
+                                    editingBookId = null
                                     editorVisible = true
                                 },
                                 onImportCsv = launchImport,
@@ -299,13 +300,6 @@ fun FolioApp(viewModel: FolioViewModel) {
                                 lastImportResult = lastImportResult,
                                 preferences = preferences,
                                 onImportCsvFile = launchImport,
-                                onOpenStoryGraphBrowser = { showStoryGraphBrowser = true },
-                                onClearBrowserSession = {
-                                    clearStoryGraphBrowserSession()
-                                    scope.launch {
-                                        snackbarHostState.showSnackbar("Cleared StoryGraph browser session")
-                                    }
-                                },
                                 onPasteCsvImport = viewModel::importCsvText,
                                 onExportCsvFile = launchExport,
                                 onShareCsv = viewModel::shareExportCsv,
@@ -323,47 +317,47 @@ fun FolioApp(viewModel: FolioViewModel) {
 
     if (editorVisible) {
         BookEditorSheet(
-            initialBook = editingBook,
+            initialBook = activeEditingBook,
             onDismiss = {
                 editorVisible = false
-                editingBook = null
+                editingBookId = null
             },
-            onSave = { updated ->
-                viewModel.saveBook(updated) {
+            onStatusChange = { book, status ->
+                viewModel.updateReadingStatus(book, status)
+            },
+            onProgressChange = { book, delta ->
+                viewModel.incrementProgress(book, delta)
+            },
+            onLookupSeries = { book, onFound ->
+                viewModel.lookupSeriesForBook(book, onFound)
+            },
+            onExploreAuthor = { author ->
+                editorVisible = false
+                editingBookId = null
+                currentTab = FolioTab.DISCOVER
+                viewModel.searchDiscover(author, SearchFilter.AUTHOR)
+            },
+            onExploreSeries = { seriesQuery ->
+                editorVisible = false
+                editingBookId = null
+                currentTab = FolioTab.DISCOVER
+                viewModel.searchDiscover(seriesQuery, SearchFilter.ALL)
+            },
+            onAddManualBook = { newBook ->
+                viewModel.saveBook(newBook) {
                     editorVisible = false
-                    editingBook = null
+                    editingBookId = null
                 }
             },
-            onDelete = if (editingBook != null) {
+            onDelete = if (activeEditingBook != null) {
                 { target ->
                     viewModel.deleteBook(target)
                     editorVisible = false
-                    editingBook = null
+                    editingBookId = null
                 }
             } else {
                 null
             }
-        )
-    }
-
-    if (showStoryGraphBrowser) {
-        StoryGraphBrowserScreen(
-            onCsvDownloaded = { csvText ->
-                showStoryGraphBrowser = false
-                viewModel.importCsvText(csvText)
-            },
-            onSyncError = { message ->
-                showStoryGraphBrowser = false
-                scope.launch {
-                    snackbarHostState.showSnackbar(message, duration = SnackbarDuration.Long)
-                }
-            },
-            onSessionCleared = {
-                scope.launch {
-                    snackbarHostState.showSnackbar("Signed out & cleared StoryGraph cookies")
-                }
-            },
-            onClose = { showStoryGraphBrowser = false }
         )
     }
 }

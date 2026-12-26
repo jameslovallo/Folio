@@ -98,6 +98,7 @@ class FolioRepository(
                         pageCount = existing.pageCount,
                         currentPage = existing.currentPage,
                         firstPublishYear = existing.firstPublishYear,
+                        series = existing.series,
                         updatedAt = System.currentTimeMillis()
                     )
                     bookDao.updateBook(merged)
@@ -179,6 +180,7 @@ class FolioRepository(
                 description = existing.description.ifBlank { result.description },
                 pageCount = if (existing.pageCount > 0) existing.pageCount else result.pageCount,
                 firstPublishYear = existing.firstPublishYear ?: result.firstPublishYear,
+                series = existing.series.ifBlank { result.series },
                 updatedAt = System.currentTimeMillis()
             )
         } else {
@@ -190,6 +192,35 @@ class FolioRepository(
             )
         }
         return saveBook(entity)
+    }
+
+    suspend fun lookupAndSaveSeries(book: BookEntity): String = withContext(Dispatchers.IO) {
+        if (book.series.isNotBlank()) return@withContext book.series
+        val query = book.isbnUid.takeIf { it.isNotBlank() }
+        val result = runCatching {
+            val response = if (query != null) {
+                openLibraryService.searchBooks(isbn = query.replace("-", ""), limit = 3)
+            } else {
+                openLibraryService.searchBooks(
+                    title = book.title,
+                    author = book.primaryAuthor.takeIf { it != "Unknown Author" },
+                    limit = 5
+                )
+            }
+            response.docs
+                .map { it.toSearchBookResult() }
+                .firstOrNull { it.series.isNotBlank() }
+                ?.series
+                .orEmpty()
+        }.getOrDefault("")
+
+        if (result.isNotBlank() && book.id != 0L) {
+            val current = bookDao.getBookById(book.id)
+            if (current != null && current.series.isBlank()) {
+                bookDao.updateBook(current.copy(series = result, updatedAt = System.currentTimeMillis()))
+            }
+        }
+        result
     }
 
     fun computeInsights(books: List<BookEntity>): LibraryInsights {

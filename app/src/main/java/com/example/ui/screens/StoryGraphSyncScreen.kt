@@ -74,8 +74,6 @@ fun StoryGraphSyncScreen(
     lastImportResult: CsvImportResult?,
     preferences: UserPreferences,
     onImportCsvFile: () -> Unit,
-    onOpenStoryGraphBrowser: () -> Unit,
-    onClearBrowserSession: () -> Unit,
     onPasteCsvImport: (String) -> Unit,
     onExportCsvFile: () -> Unit,
     onShareCsv: () -> Unit,
@@ -145,7 +143,7 @@ fun StoryGraphSyncScreen(
                                 style = MaterialTheme.typography.headlineSmall
                             )
                             Text(
-                                text = "For account security, Folio never asks for or stores your StoryGraph password. Open StoryGraph right inside the app, sign in once, generate your export, and tap Download — Folio captures and syncs the CSV automatically.",
+                                text = "Download your library CSV from The StoryGraph in your browser, then import it below to view, manage, and re-export your books.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -155,7 +153,7 @@ fun StoryGraphSyncScreen(
                                         .format(Date(preferences.lastSyncTimestamp))
                                 }
                                 Text(
-                                    text = "Last CSV sync: $formatted",
+                                    text = "Last CSV import: $formatted",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.primary
                                 )
@@ -163,42 +161,24 @@ fun StoryGraphSyncScreen(
                             if (isImporting) {
                                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                             }
-                            Button(
-                                onClick = onOpenStoryGraphBrowser,
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching {
+                                        val intent = Intent(
+                                            Intent.ACTION_VIEW,
+                                            Uri.parse("https://app.thestorygraph.com/user-export")
+                                        )
+                                        context.startActivity(intent)
+                                    }
+                                },
                                 shape = CircleShape,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(50.dp)
-                                    .testTag("sync_open_browser_button")
+                                    .testTag("storygraph_export_web_button")
                             ) {
                                 Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
-                                Text(stringResource(R.string.action_open_sg_browser))
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                OutlinedButton(
-                                    onClick = {
-                                        runCatching {
-                                            val intent = Intent(
-                                                Intent.ACTION_VIEW,
-                                                Uri.parse("https://app.thestorygraph.com/user-export")
-                                            )
-                                            context.startActivity(intent)
-                                        }
-                                    },
-                                    shape = CircleShape,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("storygraph_export_web_button")
-                                ) {
-                                    Text("Open in Browser", maxLines = 1)
-                                }
-                                TextButton(
-                                    onClick = onClearBrowserSession,
-                                    modifier = Modifier.testTag("sync_clear_session_button")
-                                ) {
-                                    Text("Clear Session", maxLines = 1)
-                                }
+                                Text(stringResource(R.string.action_storygraph_export_page))
                             }
                         }
                     }

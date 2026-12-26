@@ -29,12 +29,22 @@ data class OpenLibraryDoc(
     @param:Json(name = "isbn") val isbn: List<String>? = null,
     @param:Json(name = "cover_i") val coverId: Int? = null,
     @param:Json(name = "number_of_pages_median") val pageCountMedian: Int? = null,
-    @param:Json(name = "subject") val subjects: List<String>? = null
+    @param:Json(name = "subject") val subjects: List<String>? = null,
+    @param:Json(name = "series") val series: List<String>? = null
 ) {
     fun toSearchBookResult(): SearchBookResult {
         val preferredIsbn = isbn.orEmpty()
             .firstOrNull { it.length == 13 && it.all(Char::isDigit) }
             ?: isbn.orEmpty().firstOrNull().orEmpty()
+
+        val rawSeries = series.orEmpty().firstOrNull { it.isNotBlank() }
+            ?: subjects.orEmpty()
+                .firstOrNull { it.startsWith("series:", ignoreCase = true) }
+                ?.substringAfter(":")
+                ?.replace('_', ' ')
+                .orEmpty()
+
+        val cleanedSeries = OpenLibraryClient.cleanSeriesName(rawSeries)
 
         return SearchBookResult(
             key = key,
@@ -44,7 +54,8 @@ data class OpenLibraryDoc(
             isbn = preferredIsbn,
             coverId = coverId,
             pageCount = pageCountMedian ?: 0,
-            subjects = subjects.orEmpty().take(6)
+            subjects = subjects.orEmpty().take(6),
+            series = cleanedSeries
         )
     }
 }
@@ -56,7 +67,7 @@ interface OpenLibraryService {
         @Query("title") title: String? = null,
         @Query("author") author: String? = null,
         @Query("isbn") isbn: String? = null,
-        @Query("fields") fields: String = "key,title,author_name,first_publish_year,isbn,cover_i,number_of_pages_median,subject",
+        @Query("fields") fields: String = "key,title,author_name,first_publish_year,isbn,cover_i,number_of_pages_median,subject,series",
         @Query("limit") limit: Int = 25
     ): OpenLibrarySearchResponse
 
@@ -99,7 +110,15 @@ object OpenLibraryClient {
             .create(OpenLibraryService::class.java)
     }
 
-    @Suppress("UNCHECKED_CAST")
+    fun cleanSeriesName(raw: String): String {
+        return raw
+            .replace(Regex("\\s*[;,(]?\\s*(book|vol\\.?|volume|#)\\s*\\d+.*$", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("\\s*;.*$"), "")
+            .trim()
+            .trim('(', ')', ',', ';', '-')
+            .trim()
+    }
+
     fun extractDescription(workPayload: Map<String, Any?>): String {
         val raw = workPayload["description"] ?: return ""
         return when (raw) {

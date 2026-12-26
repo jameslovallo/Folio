@@ -170,6 +170,31 @@ class FolioViewModel(
         }
     }
 
+    fun updateReadingStatus(book: BookEntity, newStatus: ReadStatus) {
+        if (book.statusEnum == newStatus) return
+        viewModelScope.launch {
+            val updated = book.copy(
+                readStatus = newStatus.csvValue,
+                currentPage = if (newStatus == ReadStatus.READ && book.pageCount > 0) book.pageCount else book.currentPage,
+                readCount = if (newStatus == ReadStatus.READ) book.readCount.coerceAtLeast(1) else book.readCount,
+                lastDateRead = if (newStatus == ReadStatus.READ && book.lastDateRead.isBlank()) FolioRepository.todayIso() else book.lastDateRead,
+                updatedAt = System.currentTimeMillis()
+            )
+            repository.saveBook(updated)
+        }
+    }
+
+    fun lookupSeriesForBook(book: BookEntity, onFound: (String) -> Unit) {
+        if (book.series.isNotBlank()) {
+            onFound(book.series)
+            return
+        }
+        viewModelScope.launch {
+            val found = repository.lookupAndSaveSeries(book)
+            if (found.isNotBlank()) onFound(found)
+        }
+    }
+
     fun incrementProgress(book: BookEntity, deltaPages: Int) {
         if (book.pageCount <= 0) return
         val next = (book.currentPage + deltaPages).coerceIn(0, book.pageCount)
@@ -270,6 +295,15 @@ class FolioViewModel(
         _searchFilter.value = filter
         if (_searchQuery.value.trim().length >= 2) {
             submitSearch()
+        }
+    }
+
+    fun searchDiscover(query: String, filter: SearchFilter) {
+        _searchFilter.value = filter
+        _searchQuery.value = query
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
+            executeSearch(query)
         }
     }
 
