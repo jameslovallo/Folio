@@ -142,7 +142,11 @@ class FolioViewModel(
         coverEnrichJob = viewModelScope.launch {
             while (true) {
                 val pending = sortBooksForAboveTheFold(latestBooks)
-                    .filter { it.id != 0L && it.coverUrl.isBlank() && it.id !in attemptedCoverIds }
+                    .filter {
+                        it.id != 0L &&
+                            it.id !in attemptedCoverIds &&
+                            (it.coverUrl.isBlank() || it.series.isBlank() || it.seriesOrder == null || it.firstPublishYear == null)
+                    }
                 if (pending.isEmpty()) break
 
                 // Aggressively load above-the-fold books first (4 parallel, no delay)
@@ -273,7 +277,7 @@ class FolioViewModel(
     fun saveBook(book: BookEntity, onSaved: (() -> Unit)? = null) {
         viewModelScope.launch {
             val savedId = repository.saveBook(book)
-            if (book.coverUrl.isBlank() && savedId != 0L) {
+            if (savedId != 0L && (book.coverUrl.isBlank() || book.series.isBlank() || book.seriesOrder == null)) {
                 attemptedCoverIds.remove(savedId)
                 repository.enrichBookMetadata(book.copy(id = savedId), allowWikidataFallback = true)
             }
@@ -286,7 +290,7 @@ class FolioViewModel(
         if (book.id == 0L) return
         viewModelScope.launch {
             repository.markBookOpened(book.id)
-            if (book.coverUrl.isBlank()) {
+            if (book.coverUrl.isBlank() || book.series.isBlank() || book.seriesOrder == null) {
                 repository.enrichBookMetadata(book, allowWikidataFallback = true)
             }
         }

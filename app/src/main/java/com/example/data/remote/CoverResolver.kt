@@ -67,6 +67,7 @@ object CoverResolver {
         openLibraryService: OpenLibraryService,
         existingCoverUrl: String = "",
         existingSeries: String = "",
+        existingSeriesOrder: Double? = null,
         existingYear: Int? = null,
         existingPages: Int = 0,
         existingOlKey: String = "",
@@ -85,7 +86,33 @@ object CoverResolver {
         var pageCount = existingPages
         var series = existingSeries.trim()
         var seriesId = ""
-        var seriesOrder: Double? = null
+        var seriesOrder: Double? = existingSeriesOrder
+
+        // --- 0. Goodreads public autocomplete JSON (highest accuracy for series + #N/#N.5 order + high-res cover) ---
+        if (series.isBlank() || seriesOrder == null || coverUrl.isBlank() || pageCount <= 0) {
+            val grMatch = runCatching {
+                SeriesCatalogClient.resolveFromGoodreads(
+                    title = trimmedTitle,
+                    author = cleanAuthor.orEmpty(),
+                    isbnRaw = isbnRaw
+                )
+            }.getOrNull()
+            if (grMatch != null) {
+                if (grMatch.series.isNotBlank()) {
+                    // Prefer Goodreads' canonical series naming when ours is blank
+                    if (series.isBlank()) series = grMatch.series
+                }
+                if (seriesOrder == null && grMatch.seriesOrder != null) {
+                    seriesOrder = grMatch.seriesOrder
+                }
+                if (coverUrl.isBlank() && grMatch.coverUrl.isNotBlank()) {
+                    coverUrl = grMatch.coverUrl
+                }
+                if (pageCount <= 0 && grMatch.pageCount > 0) {
+                    pageCount = grMatch.pageCount
+                }
+            }
+        }
 
         // --- 1. Open Library Search API (best source for earliest firstPublishYear, pageCount, series) ---
         val olIsbnDocs = if (cleanIsbn != null) {
@@ -196,7 +223,14 @@ object CoverResolver {
             }
         }
 
-        // --- 6. Wikidata fallback (series metadata or public-domain cover image) ---
+        // --- 6. Wikipedia Infobox & Wikidata fallback (series metadata or public-domain cover image) ---
+        if (series.isBlank()) {
+            val wikiSeries = runCatching {
+                SeriesCatalogClient.resolveSeriesFromWikipedia(trimmedTitle)
+            }.getOrDefault("")
+            if (wikiSeries.isNotBlank()) series = wikiSeries
+        }
+
         if (allowWikidataFallback &&
             (coverUrl.isBlank() || series.isBlank()) &&
             System.currentTimeMillis() >= wikidataCooldownUntilMs

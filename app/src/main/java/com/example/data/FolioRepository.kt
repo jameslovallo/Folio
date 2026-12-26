@@ -215,7 +215,18 @@ class FolioRepository(
             return@withContext book.series to book.seriesId
         }
 
-        // 1. Try Wikidata Action API for authoritative series name + QID
+        // 0. Check Goodreads public catalog first for authoritative series name + #N ordinal
+        val grMatch = if (book.series.isBlank() || book.seriesOrder == null) {
+            runCatching {
+                com.example.data.remote.SeriesCatalogClient.resolveFromGoodreads(
+                    title = book.title,
+                    author = book.primaryAuthor,
+                    isbnRaw = book.isbnUid
+                )
+            }.getOrNull()
+        } else null
+
+        // 1. Try Wikidata Action API for series QID (needed for reading-order Discover lookup)
         val wikidata = runCatching {
             WikidataSeriesClient.resolveSeries(
                 title = book.title,
@@ -223,11 +234,20 @@ class FolioRepository(
             )
         }.getOrNull()
 
-        var seriesName = wikidata?.seriesName.orEmpty().ifBlank { book.series }
+        var seriesName = book.series
+            .ifBlank { grMatch?.series.orEmpty() }
+            .ifBlank { wikidata?.seriesName.orEmpty() }
         val seriesId = wikidata?.seriesId.orEmpty().ifBlank { book.seriesId }
-        val seriesOrder = wikidata?.seriesOrder ?: book.seriesOrder
+        val seriesOrder = book.seriesOrder ?: grMatch?.seriesOrder ?: wikidata?.seriesOrder
 
-        // 2. Fallback to Open Library subject:"series:..." if Wikidata had no match
+        // 2. Fallback to Wikipedia Infobox
+        if (seriesName.isBlank()) {
+            seriesName = runCatching {
+                com.example.data.remote.SeriesCatalogClient.resolveSeriesFromWikipedia(book.title)
+            }.getOrDefault("")
+        }
+
+        // 3. Fallback to Open Library subject:"series:..." if still missing
         if (seriesName.isBlank()) {
             seriesName = runCatching {
                 val query = book.isbnUid.takeIf { it.isNotBlank() }
@@ -248,14 +268,19 @@ class FolioRepository(
             }.getOrDefault("")
         }
 
-        if ((seriesName.isNotBlank() || seriesId.isNotBlank() || seriesOrder != null) && book.id != 0L) {
+        val resolvedCover = grMatch?.coverUrl.orEmpty()
+        val resolvedPages = grMatch?.pageCount ?: 0
+
+        if ((seriesName.isNotBlank() || seriesId.isNotBlank() || seriesOrder != null || resolvedCover.isNotBlank()) && book.id != 0L) {
             val current = bookDao.getBookById(book.id)
             if (current != null) {
                 bookDao.updateBook(
                     current.copy(
                         series = current.series.ifBlank { seriesName },
                         seriesId = current.seriesId.ifBlank { seriesId },
-                        seriesOrder = current.seriesOrder ?: seriesOrder
+                        seriesOrder = current.seriesOrder ?: seriesOrder,
+                        coverUrl = current.coverUrl.ifBlank { resolvedCover },
+                        pageCount = if (current.pageCount > 0) current.pageCount else resolvedPages
                     )
                 )
             }
@@ -274,7 +299,13 @@ class FolioRepository(
         allowWikidataFallback: Boolean = false
     ): Boolean = withContext(Dispatchers.IO) {
         if (book.id == 0L) return@withContext false
-        if (!forceReplaceCover && book.coverUrl.isNotBlank()) return@withContext false
+        val needsAnything = forceReplaceCover ||
+            book.coverUrl.isBlank() ||
+            book.series.isBlank() ||
+            book.seriesOrder == null ||
+            book.firstPublishYear == null ||
+            book.pageCount <= 0
+        if (!needsAnything) return@withContext false
 
         val resolved = CoverResolver.resolve(
             title = book.title,
@@ -283,6 +314,7 @@ class FolioRepository(
             openLibraryService = openLibraryService,
             existingCoverUrl = if (forceReplaceCover) "" else book.coverUrl,
             existingSeries = book.series,
+            existingSeriesOrder = book.seriesOrder,
             existingYear = book.firstPublishYear,
             existingPages = book.pageCount,
             existingOlKey = book.openLibraryKey,

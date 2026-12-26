@@ -298,8 +298,8 @@ private fun groupByAuthorWithUniqueSeriesShelves(books: List<BookEntity>): List<
         val earliestYear = groupBooks.mapNotNull { it.firstPublishYear }.minOrNull()
         val releaseOrdered = groupBooks.sortedWith(
             compareBy<BookEntity>(
-                { it.firstPublishYear ?: Int.MAX_VALUE },
                 { it.seriesOrder ?: Double.MAX_VALUE },
+                { it.firstPublishYear ?: Int.MAX_VALUE },
                 { it.title.lowercase(Locale.US) }
             )
         )
