@@ -352,19 +352,38 @@ fun DiscoverScreen(
                         }
                     } else {
                         item(key = "results_count") {
-                            Text(
-                                text = "${searchState.results.size} results for \"${searchState.query}\"",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
-                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (searchState.isSeriesMode) {
+                                        "${searchState.query} · Reading Order"
+                                    } else {
+                                        "${searchState.results.size} results for \"${searchState.query}\""
+                                    },
+                                    style = if (searchState.isSeriesMode) MaterialTheme.typography.titleSmall else MaterialTheme.typography.labelMedium,
+                                    color = if (searchState.isSeriesMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                if (searchState.isSeriesMode) {
+                                    Text(
+                                        text = "${searchState.results.size} books",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
                         }
-                        items(searchState.results, key = { it.key + it.isbn }) { result ->
+                        items(searchState.results, key = { "${it.key}_${it.isbn}_${it.seriesOrder}_${it.title}" }) { result ->
                             val inLibrary = existingKeys.contains(result.key) ||
                                 (result.isbn.isNotBlank() && existingIsbns.contains(result.isbn.lowercase()))
                             SearchResultCard(
                                 result = result,
                                 inLibrary = inLibrary,
+                                showSeriesOrder = searchState.isSeriesMode,
                                 onClick = { previewBook = result },
                                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
                             )
@@ -396,6 +415,7 @@ fun DiscoverScreen(
 private fun SearchResultCard(
     result: SearchBookResult,
     inLibrary: Boolean,
+    showSeriesOrder: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -429,6 +449,24 @@ private fun SearchResultCard(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+                if (showSeriesOrder && result.seriesOrder != null) {
+                    val label = if (result.seriesOrder % 1.0 == 0.0) {
+                        "Book #${result.seriesOrder.toInt()}"
+                    } else {
+                        "Book #${result.seriesOrder}"
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
+                }
                 Text(
                     text = result.title,
                     style = MaterialTheme.typography.titleLarge,

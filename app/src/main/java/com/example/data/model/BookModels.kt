@@ -138,6 +138,7 @@ data class BookEntity(
     val currentPage: Int = 0,
     val firstPublishYear: Int? = null,
     val series: String = "",
+    val seriesId: String = "",
     val updatedAt: Long = System.currentTimeMillis()
 ) {
     val statusEnum: ReadStatus get() = ReadStatus.fromCsv(readStatus)
@@ -195,7 +196,9 @@ data class SearchBookResult(
     val pageCount: Int,
     val subjects: List<String>,
     val description: String = "",
-    val series: String = ""
+    val series: String = "",
+    val seriesId: String = "",
+    val seriesOrder: Double? = null
 ) {
     val coverUrl: String
         get() = when {
@@ -233,6 +236,7 @@ data class SearchBookResult(
         currentPage = if (status == ReadStatus.READ && pageCount > 0) pageCount else 0,
         firstPublishYear = firstPublishYear,
         series = series,
+        seriesId = seriesId,
         updatedAt = System.currentTimeMillis()
     )
 }

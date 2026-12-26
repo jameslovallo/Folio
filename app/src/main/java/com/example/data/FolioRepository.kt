@@ -17,6 +17,7 @@ import com.example.data.model.SearchFilter
 import com.example.data.model.ThemeMode
 import com.example.data.remote.OpenLibraryClient
 import com.example.data.remote.OpenLibraryService
+import com.example.data.remote.WikidataSeriesClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -99,6 +100,7 @@ class FolioRepository(
                         currentPage = existing.currentPage,
                         firstPublishYear = existing.firstPublishYear,
                         series = existing.series,
+                        seriesId = existing.seriesId,
                         updatedAt = System.currentTimeMillis()
                     )
                     bookDao.updateBook(merged)
@@ -181,6 +183,7 @@ class FolioRepository(
                 pageCount = if (existing.pageCount > 0) existing.pageCount else result.pageCount,
                 firstPublishYear = existing.firstPublishYear ?: result.firstPublishYear,
                 series = existing.series.ifBlank { result.series },
+                seriesId = existing.seriesId.ifBlank { result.seriesId },
                 updatedAt = System.currentTimeMillis()
             )
         } else {
@@ -194,33 +197,141 @@ class FolioRepository(
         return saveBook(entity)
     }
 
-    suspend fun lookupAndSaveSeries(book: BookEntity): String = withContext(Dispatchers.IO) {
-        if (book.series.isNotBlank()) return@withContext book.series
-        val query = book.isbnUid.takeIf { it.isNotBlank() }
-        val result = runCatching {
-            val response = if (query != null) {
-                openLibraryService.searchBooks(isbn = query.replace("-", ""), limit = 3)
-            } else {
-                openLibraryService.searchBooks(
-                    title = book.title,
-                    author = book.primaryAuthor.takeIf { it != "Unknown Author" },
-                    limit = 5
+    /**
+     * Resolves a book's series title + Wikidata entity ID, checking Room cache first,
+     * then Wikidata Action API (P179), then Open Library `series:` subject fallback.
+     */
+    suspend fun lookupAndSaveSeriesInfo(book: BookEntity): Pair<String, String> = withContext(Dispatchers.IO) {
+        if (book.series.isNotBlank() && book.seriesId.isNotBlank()) {
+            return@withContext book.series to book.seriesId
+        }
+
+        // 1. Try Wikidata Action API for authoritative series name + QID
+        val wikidata = runCatching {
+            WikidataSeriesClient.resolveSeries(
+                title = book.title,
+                author = book.primaryAuthor.takeIf { it != "Unknown Author" }.orEmpty()
+            )
+        }.getOrNull()
+
+        var seriesName = wikidata?.seriesName.orEmpty().ifBlank { book.series }
+        val seriesId = wikidata?.seriesId.orEmpty().ifBlank { book.seriesId }
+
+        // 2. Fallback to Open Library subject:"series:..." if Wikidata had no match
+        if (seriesName.isBlank()) {
+            seriesName = runCatching {
+                val query = book.isbnUid.takeIf { it.isNotBlank() }
+                val response = if (query != null) {
+                    openLibraryService.searchBooks(isbn = query.replace("-", ""), limit = 3)
+                } else {
+                    openLibraryService.searchBooks(
+                        title = book.title,
+                        author = book.primaryAuthor.takeIf { it != "Unknown Author" },
+                        limit = 5
+                    )
+                }
+                response.docs
+                    .map { it.toSearchBookResult() }
+                    .firstOrNull { it.series.isNotBlank() }
+                    ?.series
+                    .orEmpty()
+            }.getOrDefault("")
+        }
+
+        if ((seriesName.isNotBlank() || seriesId.isNotBlank()) && book.id != 0L) {
+            val current = bookDao.getBookById(book.id)
+            if (current != null) {
+                bookDao.updateBook(
+                    current.copy(
+                        series = current.series.ifBlank { seriesName },
+                        seriesId = current.seriesId.ifBlank { seriesId },
+                        updatedAt = System.currentTimeMillis()
+                    )
                 )
             }
-            response.docs
-                .map { it.toSearchBookResult() }
-                .firstOrNull { it.series.isNotBlank() }
-                ?.series
-                .orEmpty()
-        }.getOrDefault("")
-
-        if (result.isNotBlank() && book.id != 0L) {
-            val current = bookDao.getBookById(book.id)
-            if (current != null && current.series.isBlank()) {
-                bookDao.updateBook(current.copy(series = result, updatedAt = System.currentTimeMillis()))
-            }
         }
-        result
+        seriesName to seriesId
+    }
+
+    /**
+     * Fetches books in a series ordered by reading sequence:
+     * 1) Wikidata P527 parts sorted by P1545 ordinal / publication year, batch-enriched in 1 Open Library query.
+     * 2) Fallback to Open Library search sorted chronologically by first_publish_year ascending.
+     */
+    suspend fun loadSeriesBooksInReadingOrder(
+        seriesName: String,
+        seriesId: String,
+        authorHint: String
+    ): Result<List<SearchBookResult>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val effectiveSeriesId = seriesId.ifBlank {
+                if (seriesName.isNotBlank()) {
+                    WikidataSeriesClient.resolveSeries(seriesName, authorHint)?.seriesId.orEmpty()
+                } else ""
+            }
+
+            if (effectiveSeriesId.isNotBlank()) {
+                val parts = WikidataSeriesClient.fetchSeriesParts(effectiveSeriesId)
+                if (parts.isNotEmpty()) {
+                    val olKeys = parts.mapNotNull { part ->
+                        part.openLibraryWorkId.takeIf { it.isNotBlank() }?.let { "/works/$it" }
+                    }
+                    val enrichedByKey = if (olKeys.isNotEmpty()) {
+                        runCatching {
+                            val batchQuery = olKeys.take(25).joinToString(" OR ") { "key:$it" }
+                            openLibraryService.searchBooks(
+                                query = batchQuery,
+                                limit = olKeys.size.coerceAtLeast(10)
+                            ).docs.associateBy { it.key }
+                        }.getOrDefault(emptyMap())
+                    } else {
+                        emptyMap()
+                    }
+
+                    val mapped = parts.mapIndexed { idx, part ->
+                        val workKey = part.openLibraryWorkId.takeIf { it.isNotBlank() }?.let { "/works/$it" }.orEmpty()
+                        val olDoc = enrichedByKey[workKey]?.toSearchBookResult()
+                        val displayOrder = part.order ?: (idx + 1).toDouble()
+
+                        SearchBookResult(
+                            key = olDoc?.key ?: workKey.ifBlank { "/wikidata/${part.wikidataId}" },
+                            title = part.title.ifBlank { olDoc?.title.orEmpty() },
+                            authors = olDoc?.authors?.takeIf { it.isNotBlank() && it != "Unknown Author" }
+                                ?: authorHint.ifBlank { "Unknown Author" },
+                            firstPublishYear = part.publishYear ?: olDoc?.firstPublishYear,
+                            isbn = olDoc?.isbn.orEmpty(),
+                            coverId = olDoc?.coverId,
+                            pageCount = olDoc?.pageCount ?: 0,
+                            subjects = olDoc?.subjects.orEmpty(),
+                            series = seriesName,
+                            seriesId = effectiveSeriesId,
+                            seriesOrder = displayOrder
+                        )
+                    }
+                    if (mapped.isNotEmpty()) return@runCatching mapped
+                }
+            }
+
+            // Fallback: Open Library series/title search sorted chronologically by publication year
+            val cleanAuthor = authorHint.takeIf { it != "Unknown Author" }.orEmpty()
+            val olFallback = openLibraryService.searchBooks(
+                query = seriesName,
+                author = cleanAuthor.ifBlank { null },
+                limit = 25
+            ).docs
+                .filter { it.title.isNotBlank() && it.firstPublishYear != null }
+                .distinctBy { it.title.lowercase().replace(Regex("[^a-z0-9]"), "") }
+                .sortedBy { it.firstPublishYear ?: Int.MAX_VALUE }
+                .mapIndexed { idx, doc ->
+                    doc.toSearchBookResult().copy(
+                        series = seriesName,
+                        seriesId = effectiveSeriesId,
+                        seriesOrder = (idx + 1).toDouble()
+                    )
+                }
+
+            olFallback
+        }
     }
 
     fun computeInsights(books: List<BookEntity>): LibraryInsights {

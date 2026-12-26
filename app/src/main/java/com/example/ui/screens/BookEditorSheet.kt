@@ -21,7 +21,6 @@ import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.PersonSearch
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -30,6 +29,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -55,16 +55,16 @@ import com.example.data.model.ReadStatus
 import com.example.ui.components.BookCoverArt
 import com.example.ui.components.ExpressiveWavyProgressBar
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BookEditorSheet(
     initialBook: BookEntity?,
     onDismiss: () -> Unit,
     onStatusChange: (BookEntity, ReadStatus) -> Unit,
     onProgressChange: (BookEntity, Int) -> Unit,
-    onLookupSeries: (BookEntity, (String) -> Unit) -> Unit,
+    onLookupSeries: (BookEntity, (String, String) -> Unit) -> Unit,
     onExploreAuthor: (String) -> Unit,
-    onExploreSeries: (String) -> Unit,
+    onExploreSeries: (seriesName: String, seriesId: String, authorHint: String) -> Unit,
     onAddManualBook: (BookEntity) -> Unit,
     onDelete: ((BookEntity) -> Unit)?
 ) {
@@ -102,22 +102,30 @@ private fun BookDetailContent(
     onDismiss: () -> Unit,
     onStatusChange: (ReadStatus) -> Unit,
     onProgressChange: (Int) -> Unit,
-    onLookupSeries: (BookEntity, (String) -> Unit) -> Unit,
+    onLookupSeries: (BookEntity, (String, String) -> Unit) -> Unit,
     onExploreAuthor: (String) -> Unit,
-    onExploreSeries: (String) -> Unit,
+    onExploreSeries: (String, String, String) -> Unit,
     onDelete: (() -> Unit)?
 ) {
-    var discoveredSeries by remember(book.id, book.series) { mutableStateOf(book.series) }
+    var resolvedSeriesName by remember(book.id, book.series) { mutableStateOf(book.series) }
+    var resolvedSeriesId by remember(book.id, book.seriesId) { mutableStateOf(book.seriesId) }
+    var isResolvingSeries by remember(book.id) { mutableStateOf(book.series.isBlank() || book.seriesId.isBlank()) }
 
     LaunchedEffect(book.id) {
-        if (book.series.isBlank()) {
-            onLookupSeries(book) { found ->
-                discoveredSeries = found
+        if (book.series.isBlank() || book.seriesId.isBlank()) {
+            isResolvingSeries = true
+            onLookupSeries(book) { name, id ->
+                if (name.isNotBlank()) resolvedSeriesName = name
+                if (id.isNotBlank()) resolvedSeriesId = id
+                isResolvingSeries = false
             }
+        } else {
+            isResolvingSeries = false
         }
     }
 
-    val effectiveSeries = book.series.ifBlank { discoveredSeries }
+    val effectiveSeries = book.series.ifBlank { resolvedSeriesName }
+    val effectiveSeriesId = book.seriesId.ifBlank { resolvedSeriesId }
 
     Column(
         modifier = Modifier
@@ -271,7 +279,7 @@ private fun BookDetailContent(
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
-        // Discover links: Author & Series
+        // Discover links: Author & Series (real API-resolved series only!)
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
                 text = "Explore in Discover",
@@ -295,27 +303,31 @@ private fun BookDetailContent(
                     )
                 }
             }
-            OutlinedButton(
-                onClick = {
-                    val query = effectiveSeries.ifBlank { "${book.title} series" }
-                    onExploreSeries(query)
-                },
-                shape = CircleShape,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("detail_more_in_series_button")
-            ) {
-                Icon(
-                    imageVector = if (effectiveSeries.isNotBlank()) Icons.AutoMirrored.Rounded.MenuBook else Icons.Rounded.Search,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = if (effectiveSeries.isNotBlank()) "More in $effectiveSeries" else "Find series in Discover",
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+
+            if (effectiveSeries.isNotBlank()) {
+                OutlinedButton(
+                    onClick = {
+                        onExploreSeries(effectiveSeries, effectiveSeriesId, book.primaryAuthor)
+                    },
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("detail_more_in_series_button")
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "More from $effectiveSeries",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            } else if (isResolvingSeries) {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
                 )
             }
         }

@@ -328,8 +328,8 @@ fun FolioApp(viewModel: FolioViewModel) {
             onProgressChange = { book, delta ->
                 viewModel.incrementProgress(book, delta)
             },
-            onLookupSeries = { book, onFound ->
-                viewModel.lookupSeriesForBook(book, onFound)
+            onLookupSeries = { book, onComplete ->
+                viewModel.lookupSeriesForBook(book, onComplete)
             },
             onExploreAuthor = { author ->
                 editorVisible = false
@@ -337,11 +337,11 @@ fun FolioApp(viewModel: FolioViewModel) {
                 currentTab = FolioTab.DISCOVER
                 viewModel.searchDiscover(author, SearchFilter.AUTHOR)
             },
-            onExploreSeries = { seriesQuery ->
+            onExploreSeries = { seriesName, seriesId, authorHint ->
                 editorVisible = false
                 editingBookId = null
                 currentTab = FolioTab.DISCOVER
-                viewModel.searchDiscover(seriesQuery, SearchFilter.ALL)
+                viewModel.searchSeries(seriesName, seriesId, authorHint)
             },
             onAddManualBook = { newBook ->
                 viewModel.saveBook(newBook) {

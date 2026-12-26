@@ -31,7 +31,11 @@ import java.util.Locale
 sealed interface SearchUiState {
     data object Idle : SearchUiState
     data object Loading : SearchUiState
-    data class Success(val results: List<SearchBookResult>, val query: String) : SearchUiState
+    data class Success(
+        val results: List<SearchBookResult>,
+        val query: String,
+        val isSeriesMode: Boolean = false
+    ) : SearchUiState
     data class Error(val message: String) : SearchUiState
 }
 
@@ -184,14 +188,14 @@ class FolioViewModel(
         }
     }
 
-    fun lookupSeriesForBook(book: BookEntity, onFound: (String) -> Unit) {
-        if (book.series.isNotBlank()) {
-            onFound(book.series)
+    fun lookupSeriesForBook(book: BookEntity, onComplete: (seriesName: String, seriesId: String) -> Unit) {
+        if (book.series.isNotBlank() && book.seriesId.isNotBlank()) {
+            onComplete(book.series, book.seriesId)
             return
         }
         viewModelScope.launch {
-            val found = repository.lookupAndSaveSeries(book)
-            if (found.isNotBlank()) onFound(found)
+            val (name, id) = repository.lookupAndSaveSeriesInfo(book)
+            onComplete(name, id)
         }
     }
 
@@ -304,6 +308,31 @@ class FolioViewModel(
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
             executeSearch(query)
+        }
+    }
+
+    fun searchSeries(seriesName: String, seriesId: String, authorHint: String) {
+        _searchFilter.value = SearchFilter.ALL
+        _searchQuery.value = seriesName
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
+            _searchState.value = SearchUiState.Loading
+            val result = repository.loadSeriesBooksInReadingOrder(seriesName, seriesId, authorHint)
+            _searchState.value = result.fold(
+                onSuccess = { list ->
+                    SearchUiState.Success(
+                        results = list,
+                        query = seriesName,
+                        isSeriesMode = true
+                    )
+                },
+                onFailure = { error ->
+                    SearchUiState.Error(
+                        error.localizedMessage?.takeIf { it.isNotBlank() }
+                            ?: "Couldn't load reading order for \"$seriesName\"."
+                    )
+                }
+            )
         }
     }
 
