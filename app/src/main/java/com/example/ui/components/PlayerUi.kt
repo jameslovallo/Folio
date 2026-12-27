@@ -16,7 +16,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.RectangleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Pause
@@ -81,13 +81,13 @@ fun MiniPlayerBar(
         modifier = modifier
             .fillMaxWidth()
             .testTag("mini_player_bar"),
-        shape = RoundedCornerShape(16.dp),
+        shape = RectangleShape,
         color = MaterialTheme.colorScheme.primaryContainer,
         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-        tonalElevation = 6.dp,
-        shadowElevation = 8.dp
+        tonalElevation = 3.dp,
+        shadowElevation = 0.dp
     ) {
-        Column {
+        Column(modifier = Modifier.navigationBarsPadding()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
