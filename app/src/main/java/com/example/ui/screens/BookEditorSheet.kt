@@ -355,7 +355,7 @@ private fun BookDetailContent(
             Box {
                 DetailToolbarButton(
                     icon = when (currentStatus) {
-                        ReadStatus.CURRENTLY_READING -> Icons.Rounded.AutoStories
+                        ReadStatus.CURRENTLY_READING -> Icons.AutoMirrored.Rounded.MenuBook
                         ReadStatus.READ -> Icons.Rounded.CheckCircle
                         ReadStatus.TO_READ -> Icons.Rounded.Bookmark
                         ReadStatus.DNF -> Icons.Rounded.Close
