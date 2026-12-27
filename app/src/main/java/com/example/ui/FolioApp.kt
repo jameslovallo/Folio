@@ -502,7 +502,7 @@ fun FolioApp(viewModel: FolioViewModel) {
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .height(140.dp)
+                            .height(160.dp)
                             .background(
                                 Brush.verticalGradient(
                                     colors = listOf(
@@ -530,7 +530,7 @@ fun FolioApp(viewModel: FolioViewModel) {
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .navigationBarsPadding()
-                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
                     )
                 }
             }
