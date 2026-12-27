@@ -218,6 +218,7 @@ fun MiniPlayerBar(
         val gapPx = coverGap.roundToPx()
         val coverWidthPx = coverWidth.roundToPx()
         val navPx = navBarBottom.roundToPx()
+        val coverLowerPx = 4.dp.roundToPx()
         val scrimPx = scrimHeight.roundToPx()
         val rightWidthPx = (width - startPx - coverWidthPx - gapPx - endPx).coerceAtLeast(0)
 
@@ -233,7 +234,7 @@ fun MiniPlayerBar(
             bar.place(0, scrimPx)
             // The progress bar bottom and the cover bottom share this line.
             val contentBottom = scrimPx + barContentHeight - bottomPx
-            cover.place(startPx, contentBottom - cover.height)
+            cover.place(startPx, contentBottom - cover.height + coverLowerPx)
             content.place(startPx + coverWidthPx + gapPx, contentBottom - content.height)
         }
     }
