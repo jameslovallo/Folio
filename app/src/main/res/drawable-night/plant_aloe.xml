@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+    <path
+        android:fillColor="#6C5341"
+        android:pathData="M 31,93.3 L 89,93.3 Q 91,93.3 91,95.3 L 91,95.3 Q 91,97.3 89,97.3 L 31,97.3 Q 29,97.3 29,95.3 L 29,95.3 Q 29,93.3 31,93.3 Z" />
+    <path
+        android:fillColor="#416C64"
+        android:pathData="M 60,100 C 44.3,100.34 27.44,88.67 19.55,70.61 C 39.17,72.53 55.47,84.97 60,100 Z" />
+    <path
+        android:fillColor="#5E6C41"
+        android:pathData="M 60,100 C 51.38,98.67 40.98,91.36 34.92,81.78 C 45.91,84.58 56.08,92.22 60,100 Z" />
+    <path
+        android:fillColor="#416C64"
+        android:pathData="M 60,100 C 64.53,84.97 80.83,72.53 100.45,70.61 C 92.56,88.67 75.7,100.34 60,100 Z" />
+    <path
+        android:fillColor="#5E6C41"
+        android:pathData="M 60,100 C 63.92,92.22 74.09,84.58 85.08,81.78 C 79.02,91.36 68.62,98.67 60,100 Z" />
+    <path
+        android:fillColor="#416C57"
+        android:pathData="M 60,100 C 44.85,93.63 31.87,75.19 29.24,54.4 C 47.54,64.62 59.77,83.57 60,100 Z" />
+    <path
+        android:fillColor="#5E6C41"
+        android:pathData="M 60,100 C 52.1,95.05 44.12,83.56 40.93,71.73 C 50.71,79.12 58.37,90.82 60,100 Z" />
+    <path
+        android:fillColor="#416C57"
+        android:pathData="M 60,100 C 60.23,83.57 72.46,64.62 90.76,54.4 C 88.13,75.19 75.15,93.63 60,100 Z" />
+    <path
+        android:fillColor="#5E6C41"
+        android:pathData="M 60,100 C 61.63,90.82 69.29,79.12 79.07,71.73 C 75.88,83.56 67.9,95.05 60,100 Z" />
+    <path
+        android:fillColor="#416C45"
+        android:pathData="M 60,100 C 48.24,87.99 42.08,65.02 45.97,43.72 C 59.4,60.7 64.74,83.87 60,100 Z" />
+    <path
+        android:fillColor="#5E6C41"
+        android:pathData="M 60,100 C 54.36,92.14 50.62,77.88 51.3,65.11 C 57.9,76.06 61.29,90.41 60,100 Z" />
+    <path
+        android:fillColor="#416C45"
+        android:pathData="M 60,100 C 55.26,83.87 60.6,60.7 74.03,43.72 C 77.92,65.02 71.76,87.99 60,100 Z" />
+    <path
+        android:fillColor="#5E6C41"
+        android:pathData="M 60,100 C 58.71,90.41 62.1,76.06 68.7,65.11 C 69.38,77.88 65.64,92.14 60,100 Z" />
+    <path
+        android:fillColor="#4C6C41"
+        android:pathData="M 60,100 C 52,85 51.6,60.4 60,40 C 68.4,60.4 68,85 60,100 Z" />
+    <path
+        android:fillColor="#5E6C41"
+        android:pathData="M 60,100 C 56.64,90.7 56.47,75.45 60,62.8 C 63.53,75.45 63.36,90.7 60,100 Z" />
+    <path
+        android:fillColor="#6C6741"
+        android:pathData="M 36.1,83.5 a 1.2,1.2 0 1,0 2.4,0 a 1.2,1.2 0 1,0 -2.4,0 Z" />
+    <path
+        android:fillColor="#6C6741"
+        android:pathData="M 29.7,78.8 a 1.2,1.2 0 1,0 2.4,0 a 1.2,1.2 0 1,0 -2.4,0 Z" />
+    <path
+        android:fillColor="#6C6741"
+        android:pathData="M 24,74.7 a 1.2,1.2 0 1,0 2.4,0 a 1.2,1.2 0 1,0 -2.4,0 Z" />
+    <path
+        android:fillColor="#6C6741"
+        android:pathData="M 81.5,83.5 a 1.2,1.2 0 1,0 2.4,0 a 1.2,1.2 0 1,0 -2.4,0 Z" />
+    <path
+        android:fillColor="#6C6741"
+        android:pathData="M 87.9,78.8 a 1.2,1.2 0 1,0 2.4,0 a 1.2,1.2 0 1,0 -2.4,0 Z" />
+    <path
+        android:fillColor="#6C6741"
+        android:pathData="M 93.6,74.7 a 1.2,1.2 0 1,0 2.4,0 a 1.2,1.2 0 1,0 -2.4,0 Z" />
+    <path
+        android:fillColor="#41526C"
+        android:pathData="M 29,101 C 22,107 24,116 36,119 C 40,119.7 43,120 46,120 L 74,120 C 77,120 80,119.7 84,119 C 96,116 98,107 91,101 Z" />
+    <path
+        android:fillColor="#41646C"
+        android:pathData="M 35.5,104.5 L 35.5,104.5 Q 37,104.5 37,106 L 37,111 Q 37,112.5 35.5,112.5 L 35.5,112.5 Q 34,112.5 34,111 L 34,106 Q 34,104.5 35.5,104.5 Z" />
+    <path
+        android:fillColor="#44416C"
+        android:pathData="M 31,95.5 L 89,95.5 Q 93,95.5 93,99.5 L 93,97.5 Q 93,101.5 89,101.5 L 31,101.5 Q 27,101.5 27,97.5 L 27,99.5 Q 27,95.5 31,95.5 Z" />
+</vector>

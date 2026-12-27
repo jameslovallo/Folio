@@ -124,32 +124,36 @@ fun MiniPlayerBar(
                         .weight(1f)
                         .padding(horizontal = 12.dp)
                 ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                     // Same label format as the shelves: series · authors.
-                    val primaryLabel = seriesTitle.ifBlank { title }
                     val metaLabel = authorLabel.ifBlank { subtitle }
-                    val primaryColor = if (seriesTitle.isNotBlank()) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    }
-                    val metaColor = MaterialTheme.colorScheme.onSurfaceVariant
-                    val barLabel = buildAnnotatedString {
-                        withStyle(SpanStyle(color = primaryColor)) {
-                            append(primaryLabel)
+                    val shelfLabel = buildAnnotatedString {
+                        if (seriesTitle.isNotBlank()) {
+                            withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) {
+                                append(seriesTitle)
+                            }
                         }
                         if (metaLabel.isNotBlank()) {
-                            withStyle(SpanStyle(color = metaColor)) {
-                                if (primaryLabel.isNotBlank()) append(" \u2022 ")
+                            withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)) {
+                                if (seriesTitle.isNotBlank()) append(" \u2022 ")
                                 append(metaLabel)
                             }
                         }
                     }
-                    Text(
-                        text = barLabel,
-                        style = MaterialTheme.typography.labelLarge,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    if (shelfLabel.isNotEmpty()) {
+                        Text(
+                            text = shelfLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                     // Progress indicator floats inside the text container, below the text.
                     LinearProgressIndicator(
                         progress = { progress.coerceIn(0f, 1f) },

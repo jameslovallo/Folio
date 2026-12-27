@@ -946,7 +946,7 @@ private fun SectionHeading(
             start = 20.dp,
             end = 20.dp,
             top = topPadding,
-            bottom = 12.dp
+            bottom = 24.dp
         )
     )
 }
