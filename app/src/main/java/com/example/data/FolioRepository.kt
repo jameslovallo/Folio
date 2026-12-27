@@ -245,10 +245,43 @@ class FolioRepository(
                 SearchFilter.AUTHOR -> openLibraryService.searchBooks(author = trimmed)
                 SearchFilter.ISBN -> openLibraryService.searchBooks(isbn = trimmed.replace("-", ""))
             }
-            response.docs
+            val olResults = response.docs
                 .filter { it.title.isNotBlank() }
                 .map { it.toSearchBookResult() }
+            val extraResults = runCatching {
+                CoverResolver.searchExtraSources(trimmed, filter)
+            }.getOrDefault(emptyList())
+            mergeSearchResults(olResults, extraResults)
         }
+    }
+
+    private fun searchDedupeTitle(raw: String): String =
+        raw.lowercase(Locale.US).replace(Regex("[^a-z0-9]"), "")
+
+    private fun isDuplicateSearchResult(existing: SearchBookResult, candidate: SearchBookResult): Boolean {
+        val existingIsbn = existing.isbn.trim()
+        val candidateIsbn = candidate.isbn.trim()
+        if (existingIsbn.isNotBlank() && candidateIsbn.isNotBlank() && existingIsbn == candidateIsbn) return true
+        val existingTitle = searchDedupeTitle(existing.title)
+        val candidateTitle = searchDedupeTitle(candidate.title)
+        if (existingTitle.isBlank() || existingTitle != candidateTitle) return false
+        val existingAuthor = searchDedupeTitle(existing.authors.substringBefore(','))
+        val candidateAuthor = searchDedupeTitle(candidate.authors.substringBefore(','))
+        return existingAuthor.isBlank() || candidateAuthor.isBlank() ||
+            existingAuthor == candidateAuthor || existingAuthor.contains(candidateAuthor) || candidateAuthor.contains(existingAuthor)
+    }
+
+    private fun mergeSearchResults(
+        primary: List<SearchBookResult>,
+        extra: List<SearchBookResult>
+    ): List<SearchBookResult> {
+        val merged = primary.toMutableList()
+        for (candidate in extra) {
+            if (merged.none { isDuplicateSearchResult(it, candidate) }) {
+                merged.add(candidate)
+            }
+        }
+        return merged.take(60)
     }
 
     suspend fun fetchWorkDescription(workKey: String): String = withContext(Dispatchers.IO) {
@@ -279,11 +312,22 @@ class FolioRepository(
                         author = book.primaryAuthor.takeIf { it != "Unknown Author" }
                     ).docs
                 }
-                docs.firstOrNull { it.key.startsWith("/works/") }?.key.orEmpty()
+                val workDocs = docs.filter { it.key.startsWith("/works/") }
+                val target = searchDedupeTitle(book.title)
+                val exact = workDocs.firstOrNull {
+                    val docTitle = searchDedupeTitle(it.title)
+                    docTitle.isNotBlank() && (docTitle == target || docTitle.startsWith(target) || target.startsWith(docTitle))
+                }
+                (exact ?: workDocs.firstOrNull())?.key.orEmpty()
             }.getOrDefault("")
         }
-        if (workKey.isBlank()) return@withContext ""
-        val fetched = fetchWorkDescription(workKey)
+        var fetched = if (workKey.isNotBlank()) fetchWorkDescription(workKey) else ""
+        if (fetched.isBlank()) {
+            // Open Library has no description for many new and best-selling books.
+            fetched = runCatching {
+                CoverResolver.fetchDescription(book.title, book.primaryAuthor, book.isbnUid)
+            }.getOrDefault("")
+        }
         if (fetched.isNotBlank()) {
             runCatching {
                 bookDao.getBookById(book.id)?.let { current ->
@@ -530,7 +574,11 @@ class FolioRepository(
                     .map { it.toSearchBookResult() }
             }.getOrDefault(emptyList())
 
-            grResults + olResults
+            val extraResults = runCatching {
+                CoverResolver.searchExtraSources(trimmed, SearchFilter.ALL)
+            }.getOrDefault(emptyList())
+
+            mergeSearchResults(grResults + olResults, extraResults)
         }
     }
 
@@ -545,7 +593,8 @@ class FolioRepository(
             firstPublishYear = match.firstPublishYear ?: current.firstPublishYear,
             pageCount = if (match.pageCount > 0) match.pageCount else current.pageCount,
             openLibraryKey = if (isOpenLibKey) match.key else current.openLibraryKey,
-            isbnUid = current.isbnUid.ifBlank { match.isbn }
+            isbnUid = current.isbnUid.ifBlank { match.isbn },
+            description = current.description.ifBlank { match.description }
         )
         bookDao.updateBook(updated)
         updated

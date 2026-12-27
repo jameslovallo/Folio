@@ -1,6 +1,9 @@
 package com.example.data.remote
 
 import com.example.data.model.SearchBookResult
+import com.example.data.model.SearchFilter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
@@ -502,6 +505,268 @@ object CoverResolver {
             return "https://commons.wikimedia.org/wiki/Special:FilePath/$encoded?width=400"
         }
         return ""
+    }
+
+    private fun JSONObject.text(key: String): String = (opt(key) as? String)?.trim().orEmpty()
+
+    private fun parseIsbnFromGoogle(volumeInfo: JSONObject): String {
+        val ids = volumeInfo.optJSONArray("industryIdentifiers") ?: return ""
+        var isbn13 = ""
+        var isbn10 = ""
+        for (j in 0 until ids.length()) {
+            val id = ids.optJSONObject(j) ?: continue
+            val value = id.text("identifier").replace("-", "").replace(" ", "")
+            if (value.isBlank()) continue
+            when (id.text("type")) {
+                "ISBN_13" -> isbn13 = value
+                "ISBN_10" -> isbn10 = value
+            }
+        }
+        return isbn13.ifBlank { isbn10 }
+    }
+
+    private fun googleVolumeToResult(volumeInfo: JSONObject): SearchBookResult? {
+        val title = volumeInfo.text("title")
+        if (title.isBlank()) return null
+        val authorsArr = volumeInfo.optJSONArray("authors")
+        val authors = if (authorsArr != null) {
+            (0 until authorsArr.length()).joinToString(", ") { authorsArr.optString(it).trim() }.trim()
+        } else ""
+        val imageLinks = volumeInfo.optJSONObject("imageLinks")
+        val thumbRaw = imageLinks?.text("thumbnail").orEmpty().ifBlank { imageLinks?.text("smallThumbnail").orEmpty() }
+        val cover = if (thumbRaw.isNotBlank()) {
+            thumbRaw.replace("http://", "https://")
+                .replace("&edge=curl", "")
+                .replace("zoom=5", "zoom=1")
+        } else ""
+        val cats = volumeInfo.optJSONArray("categories")
+        val subjects = if (cats != null) {
+            (0 until minOf(cats.length(), 6)).map { cats.optString(it).trim() }.filter { it.isNotBlank() }
+        } else emptyList()
+        return SearchBookResult(
+            key = "",
+            title = title,
+            authors = authors.ifBlank { "Unknown Author" },
+            firstPublishYear = extractYear(volumeInfo.text("publishedDate")),
+            isbn = parseIsbnFromGoogle(volumeInfo),
+            coverId = null,
+            pageCount = volumeInfo.optInt("pageCount", 0),
+            subjects = subjects,
+            description = volumeInfo.text("description"),
+            directCoverUrl = cover
+        )
+    }
+
+    /** Extra search results from Google Books and Apple Books, used with Open Library. */
+    suspend fun searchExtraSources(query: String, filter: SearchFilter): List<SearchBookResult> = withContext(Dispatchers.IO) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return@withContext emptyList()
+        val google = fetchGoogleBooksSearch(trimmed, filter)
+        val apple = fetchAppleBooksSearch(trimmed, filter)
+        google + apple
+    }
+
+    private fun fetchGoogleBooksSearch(query: String, filter: SearchFilter): List<SearchBookResult> {
+        if (System.currentTimeMillis() < googleBooksCooldownUntilMs) return emptyList()
+        val q = when (filter) {
+            SearchFilter.ALL -> query
+            SearchFilter.TITLE -> "intitle:$query"
+            SearchFilter.AUTHOR -> "inauthor:$query"
+            SearchFilter.ISBN -> "isbn:${query.replace("-", "").replace(" ", "")}"
+        }
+        val url = "https://www.googleapis.com/books/v1/volumes".toHttpUrl().newBuilder()
+            .addQueryParameter("q", q)
+            .addQueryParameter("maxResults", "25")
+            .addQueryParameter("printType", "books")
+            .build()
+            .toString()
+        val request = Request.Builder().url(url).get().build()
+        val response = runCatching { client.newCall(request).execute() }.getOrNull() ?: return emptyList()
+        val out = mutableListOf<SearchBookResult>()
+        response.use { res ->
+            if (res.code == 429) {
+                googleBooksCooldownUntilMs = System.currentTimeMillis() + 5 * 60_000L
+                return emptyList()
+            }
+            if (!res.isSuccessful) return emptyList()
+            val items = runCatching {
+                JSONObject(res.body?.string().orEmpty()).optJSONArray("items")
+            }.getOrNull() ?: return emptyList()
+            for (i in 0 until items.length()) {
+                val volumeInfo = items.optJSONObject(i)?.optJSONObject("volumeInfo") ?: continue
+                googleVolumeToResult(volumeInfo)?.let { out.add(it) }
+            }
+        }
+        return out
+    }
+
+    private fun fetchAppleBooksSearch(query: String, filter: SearchFilter): List<SearchBookResult> {
+        val term = if (filter == SearchFilter.ISBN) query.replace("-", "").replace(" ", "") else query
+        if (term.isBlank()) return emptyList()
+        val url = "https://itunes.apple.com/search".toHttpUrl().newBuilder()
+            .addQueryParameter("term", term)
+            .addQueryParameter("entity", "ebook")
+            .addQueryParameter("limit", "25")
+            .addQueryParameter("country", "US")
+            .build()
+            .toString()
+        val results = getJson(url)?.optJSONArray("results") ?: return emptyList()
+        val out = mutableListOf<SearchBookResult>()
+        for (i in 0 until results.length()) {
+            val item = results.optJSONObject(i) ?: continue
+            val title = item.text("trackName")
+            if (title.isBlank()) continue
+            val description = item.text("description")
+            val art = item.text("artworkUrl100")
+            if (description.isBlank() && art.isBlank()) continue
+            val cover = art.replace("http://", "https://").replace("100x100bb", "600x600bb")
+            val genres = item.optJSONArray("genres")
+            val subjects = if (genres != null) {
+                (0 until minOf(genres.length(), 6))
+                    .map { genres.optString(it).trim() }
+                    .filter { it.isNotBlank() && it != "Books" }
+            } else emptyList()
+            out.add(
+                SearchBookResult(
+                    key = "",
+                    title = title,
+                    authors = item.text("artistName").ifBlank { "Unknown Author" },
+                    firstPublishYear = extractYear(item.text("releaseDate")),
+                    isbn = "",
+                    coverId = null,
+                    pageCount = 0,
+                    subjects = subjects,
+                    description = description,
+                    directCoverUrl = cover
+                )
+            )
+        }
+        return out
+    }
+
+    /**
+     * Finds a description from Google Books, then Apple Books. Used when Open Library
+     * has no description, common for new and best-selling books.
+     */
+    suspend fun fetchDescription(title: String, author: String, isbnRaw: String): String = withContext(Dispatchers.IO) {
+        val cleanIsbn = normalizeIsbn(isbnRaw)
+        val cleanAuthor = author.trim().takeIf { it.isNotBlank() && !it.equals("Unknown Author", ignoreCase = true) }
+        val authorLast = cleanAuthor?.extractLastName()
+        val targetNorm = normalizeText(cleanTitleForSearch(title))
+
+        val google = fetchGoogleDescription(cleanIsbn, title, authorLast, targetNorm)
+        if (google.isNotBlank()) return@withContext google
+        return@withContext fetchAppleDescription(cleanIsbn, title, cleanAuthor, authorLast, targetNorm)
+    }
+
+    private fun fetchGoogleDescription(
+        isbn: String?,
+        title: String,
+        authorLast: String?,
+        targetNorm: String
+    ): String {
+        if (System.currentTimeMillis() < googleBooksCooldownUntilMs) return ""
+        val queries = buildList {
+            if (isbn != null) add("isbn:$isbn")
+            if (title.isNotBlank()) {
+                val authorPart = authorLast?.let { "+inauthor:$it" }.orEmpty()
+                add("intitle:${title.trim()}$authorPart")
+            }
+        }
+        for (q in queries) {
+            val url = "https://www.googleapis.com/books/v1/volumes".toHttpUrl().newBuilder()
+                .addQueryParameter("q", q)
+                .addQueryParameter("maxResults", "5")
+                .addQueryParameter("printType", "books")
+                .build()
+                .toString()
+            val request = Request.Builder().url(url).get().build()
+            val response = runCatching { client.newCall(request).execute() }.getOrNull() ?: continue
+            var rateLimited = false
+            val found = response.use { res ->
+                if (res.code == 429) {
+                    googleBooksCooldownUntilMs = System.currentTimeMillis() + 5 * 60_000L
+                    rateLimited = true
+                    return@use ""
+                }
+                if (!res.isSuccessful) return@use ""
+                val items = runCatching {
+                    JSONObject(res.body?.string().orEmpty()).optJSONArray("items")
+                }.getOrNull() ?: return@use ""
+                val isIsbnQuery = q.startsWith("isbn:")
+                var bestScore = -1
+                var bestDescription = ""
+                for (i in 0 until items.length()) {
+                    val volumeInfo = items.optJSONObject(i)?.optJSONObject("volumeInfo") ?: continue
+                    val description = volumeInfo.text("description")
+                    if (description.isBlank()) continue
+                    val authorsArr = volumeInfo.optJSONArray("authors")
+                    val volAuthors = if (authorsArr != null) {
+                        (0 until authorsArr.length()).joinToString(" ") { authorsArr.optString(it) }
+                    } else ""
+                    val score = if (isIsbnQuery) 15 else scoreCandidate(volumeInfo.text("title"), volAuthors, targetNorm, authorLast)
+                    if (!isIsbnQuery && score < 8) continue
+                    if (score > bestScore) {
+                        bestScore = score
+                        bestDescription = description
+                    }
+                }
+                bestDescription
+            }
+            if (found.isNotBlank()) return found
+            if (rateLimited) break
+        }
+        return ""
+    }
+
+    private fun fetchAppleDescription(
+        isbn: String?,
+        title: String,
+        author: String?,
+        authorLast: String?,
+        targetNorm: String
+    ): String {
+        if (isbn != null) {
+            val lookupUrl = "https://itunes.apple.com/lookup".toHttpUrl().newBuilder()
+                .addQueryParameter("isbn", isbn)
+                .build()
+                .toString()
+            val fromLookup = parseAppleDescriptionJson(getJson(lookupUrl), targetNorm, authorLast, requireStrongMatch = false)
+            if (fromLookup.isNotBlank()) return fromLookup
+        }
+        val term = listOfNotNull(title.takeIf { it.isNotBlank() }, author).joinToString(" ")
+        if (term.isBlank()) return ""
+        val searchUrl = "https://itunes.apple.com/search".toHttpUrl().newBuilder()
+            .addQueryParameter("term", term)
+            .addQueryParameter("entity", "ebook")
+            .addQueryParameter("limit", "10")
+            .addQueryParameter("country", "US")
+            .build()
+            .toString()
+        return parseAppleDescriptionJson(getJson(searchUrl), targetNorm, authorLast, requireStrongMatch = true)
+    }
+
+    private fun parseAppleDescriptionJson(
+        json: JSONObject?,
+        targetNorm: String,
+        authorLast: String?,
+        requireStrongMatch: Boolean
+    ): String {
+        val results = json?.optJSONArray("results") ?: return ""
+        var bestScore = -1
+        var bestDescription = ""
+        for (i in 0 until results.length()) {
+            val item = results.optJSONObject(i) ?: continue
+            val description = item.text("description")
+            if (description.isBlank()) continue
+            val score = scoreCandidate(item.text("trackName"), item.text("artistName"), targetNorm, authorLast)
+            if (requireStrongMatch && score < 8) continue
+            if (score > bestScore) {
+                bestScore = score
+                bestDescription = description
+            }
+        }
+        return bestDescription
     }
 
     private fun verifyImageUrl(url: String): Boolean {
