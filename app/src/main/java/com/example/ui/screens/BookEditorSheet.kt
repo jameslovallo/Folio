@@ -78,9 +78,7 @@ import com.example.data.model.SearchBookResult
 import com.example.ui.SearchUiState
 import com.example.ui.components.BookCoverArt
 import com.example.ui.components.MarkdownText
-import com.example.ui.components.ShelfPlant
 import com.example.ui.components.ShelfPlank
-import com.example.ui.components.shelfPlantDrawables
 import kotlin.math.roundToInt
 
 private enum class BookSheetMode {
@@ -237,7 +235,18 @@ private fun BookDetailContent(
     val metaColor = MaterialTheme.colorScheme.onSurfaceVariant
     val shelfTint = MaterialTheme.colorScheme.secondaryContainer
     val shelfCoverWidth = 96.dp
-    val plantIndex = Math.floorMod(book.id.hashCode(), shelfPlantDrawables.size)
+    val authorLine = book.authors.ifBlank { book.primaryAuthor }
+    val canSearchAuthor = book.primaryAuthor.isNotBlank() && book.primaryAuthor != "Unknown Author"
+    val seriesLabel = if (effectiveSeries.isNotBlank()) {
+        buildString {
+            append(effectiveSeries)
+            book.seriesOrder?.let { n ->
+                append(if (n % 1.0 == 0.0) " · #${n.toInt()}" else " · #$n")
+            }
+        }
+    } else {
+        ""
+    }
 
     Column(
         modifier = Modifier
@@ -247,14 +256,94 @@ private fun BookDetailContent(
             .padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Shelf header: the book sits on the shelf plank with labels below.
+        // Header: text block above the shelf (title above series • author • pages).
         Box(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.fillMaxWidth()) {
-                Box(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(shelfCoverWidth * 1.5f)
+                        .padding(start = 24.dp, end = 48.dp, top = 4.dp, bottom = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
+                    Text(
+                        text = book.title,
+                        style = MaterialTheme.typography.headlineSmall,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(0.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        if (effectiveSeries.isNotBlank()) {
+                            Text(
+                                text = seriesLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable { onExploreSeries(effectiveSeries, effectiveSeriesId, book.primaryAuthor) }
+                                    .padding(vertical = 2.dp)
+                                    .testTag("detail_series_button")
+                            )
+                            if (authorLine.isNotBlank() || book.pageCount > 0) {
+                                Text(
+                                    text = "  \u2022  ",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = metaColor
+                                )
+                            }
+                        } else if (isResolvingSeries) {
+                            LinearProgressIndicator(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp)
+                            )
+                        }
+                        if (authorLine.isNotBlank()) {
+                            Text(
+                                text = authorLine,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = metaColor,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = if (canSearchAuthor) {
+                                    Modifier
+                                        .clip(CircleShape)
+                                        .clickable { onExploreAuthor(book.primaryAuthor) }
+                                        .padding(vertical = 2.dp)
+                                        .testTag("detail_author_button")
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            if (book.pageCount > 0) {
+                                Text(
+                                    text = "  \u2022  ",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = metaColor
+                                )
+                            }
+                        }
+                        if (book.pageCount > 0) {
+                            Text(
+                                text = "${book.pageCount} pages",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = metaColor
+                            )
+                        }
+                    }
+                    if (book.firstPublishYear != null) {
+                        Text(
+                            text = book.firstPublishYear.toString(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = metaColor
+                        )
+                    }
+                }
+                Box(modifier = Modifier.fillMaxWidth()) {
                     BookCoverArt(
                         title = book.title,
                         author = book.primaryAuthor,
@@ -268,89 +357,8 @@ private fun BookDetailContent(
                             .clickable(onClick = onOpenFindMatch)
                             .testTag("detail_cover_button")
                     )
-                    ShelfPlant(
-                        plantIndex = plantIndex,
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(end = 24.dp)
-                            .size(84.dp)
-                    )
                 }
                 ShelfPlank(shelfTint = shelfTint)
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 24.dp, end = 24.dp, top = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(
-                        text = book.title,
-                        style = MaterialTheme.typography.headlineSmall,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (effectiveSeries.isNotBlank()) {
-                        val seriesLabel = buildString {
-                            append(effectiveSeries)
-                            book.seriesOrder?.let { n ->
-                                append(if (n % 1.0 == 0.0) " · #${n.toInt()}" else " · #$n")
-                            }
-                        }
-                        Text(
-                            text = seriesLabel,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable { onExploreSeries(effectiveSeries, effectiveSeriesId, book.primaryAuthor) }
-                                .padding(vertical = 2.dp)
-                                .testTag("detail_series_button")
-                        )
-                    } else if (isResolvingSeries) {
-                        LinearProgressIndicator(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp)
-                        )
-                    }
-                    val authorLine = book.authors.ifBlank { book.primaryAuthor }
-                    if (authorLine.isNotBlank()) {
-                        val canSearchAuthor = book.primaryAuthor.isNotBlank() && book.primaryAuthor != "Unknown Author"
-                        Text(
-                            text = authorLine,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = if (canSearchAuthor) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                metaColor
-                            },
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = if (canSearchAuthor) {
-                                Modifier
-                                    .clip(CircleShape)
-                                    .clickable { onExploreAuthor(book.primaryAuthor) }
-                                    .padding(vertical = 2.dp)
-                                    .testTag("detail_author_button")
-                            } else {
-                                Modifier
-                            }
-                        )
-                    }
-                    val meta = listOfNotNull(
-                        book.firstPublishYear?.toString(),
-                        book.pageCount.takeIf { it > 0 }?.let { "$it pp." }
-                    ).joinToString(" · ")
-                    if (meta.isNotEmpty()) {
-                        Text(
-                            text = meta,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = metaColor
-                        )
-                    }
-                }
             }
             IconButton(
                 onClick = onDismiss,
@@ -836,7 +844,7 @@ private fun MatchCandidateRow(
                 }
                 val extra = listOfNotNull(
                     candidate.firstPublishYear?.toString(),
-                    candidate.pageCount.takeIf { it > 0 }?.let { "$it pp." }
+                    candidate.pageCount.takeIf { it > 0 }?.let { "$it pages" }
                 ).joinToString(" · ")
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),

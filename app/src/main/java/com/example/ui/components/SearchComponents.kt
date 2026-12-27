@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -71,41 +70,46 @@ fun LocalSearchResultCard(
 ) {
     val shelfTint = MaterialTheme.colorScheme.secondaryContainer
     val metaColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val plantIndex = Math.floorMod(book.id.hashCode(), shelfPlantDrawables.size)
+    val primary = MaterialTheme.colorScheme.primary
+    val author = book.authors.ifBlank { "Unknown Author" }
+    val orderText = book.seriesOrder?.let { n ->
+        if (n % 1.0 == 0.0) " · #${n.toInt()}" else " · #$n"
+    }.orEmpty()
+    val labelText = buildAnnotatedString {
+        if (book.series.isNotBlank()) {
+            withStyle(SpanStyle(color = primary)) {
+                append(book.series)
+                if (orderText.isNotEmpty()) append(orderText)
+            }
+            withStyle(SpanStyle(color = metaColor)) {
+                append("  \u2022  ")
+            }
+        }
+        withStyle(SpanStyle(color = metaColor)) {
+            append(author)
+            if (book.pageCount > 0) {
+                append("  \u2022  ")
+                append("${book.pageCount} pages")
+            }
+        }
+    }
+    val meta = listOfNotNull(
+        book.statusEnum.label,
+        book.firstPublishYear?.toString(),
+        book.isbnUid.takeIf { it.isNotBlank() }?.let { "ISBN $it" }
+    ).joinToString(" · ")
+
     Column(
         modifier = modifier
             .fillMaxWidth()
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .testTag("local_search_result_${book.id}")
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(SearchShelfCoverWidth * 1.5f)
-        ) {
-            BookCoverArt(
-                title = book.title,
-                author = book.primaryAuthor,
-                coverUrl = book.effectiveCoverUrl,
-                cornerRadius = 3.dp,
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = 26.dp)
-                    .width(SearchShelfCoverWidth)
-            )
-            ShelfPlant(
-                plantIndex = plantIndex,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 24.dp)
-                    .size(84.dp)
-            )
-        }
-        ShelfPlank(shelfTint = shelfTint)
+        // Text block above the shelf: title above series • author • pages.
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 24.dp, end = 24.dp, top = 6.dp),
+                .padding(start = 24.dp, end = 24.dp, bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(
@@ -115,36 +119,12 @@ fun LocalSearchResultCard(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
-            val author = book.authors.ifBlank { "Unknown Author" }
-            val orderText = book.seriesOrder?.let { n ->
-                if (n % 1.0 == 0.0) " · #${n.toInt()}" else " · #$n"
-            }.orEmpty()
-            val labelText = buildAnnotatedString {
-                if (book.series.isNotBlank()) {
-                    withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) {
-                        append(book.series)
-                        if (orderText.isNotEmpty()) append(orderText)
-                    }
-                    withStyle(SpanStyle(color = metaColor)) {
-                        append("  \u2022  ")
-                    }
-                }
-                withStyle(SpanStyle(color = metaColor)) {
-                    append(author)
-                }
-            }
             Text(
                 text = labelText,
                 style = MaterialTheme.typography.labelLarge,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
-            val meta = listOfNotNull(
-                book.statusEnum.label,
-                book.firstPublishYear?.toString(),
-                book.pageCount.takeIf { it > 0 }?.let { "$it pp." },
-                book.isbnUid.takeIf { it.isNotBlank() }?.let { "ISBN $it" }
-            ).joinToString(" · ")
             if (meta.isNotEmpty()) {
                 Text(
                     text = meta,
@@ -155,6 +135,19 @@ fun LocalSearchResultCard(
                 )
             }
         }
+        Box(modifier = Modifier.fillMaxWidth()) {
+            BookCoverArt(
+                title = book.title,
+                author = book.primaryAuthor,
+                coverUrl = book.effectiveCoverUrl,
+                cornerRadius = 3.dp,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 26.dp)
+                    .width(SearchShelfCoverWidth)
+            )
+        }
+        ShelfPlank(shelfTint = shelfTint)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -181,42 +174,52 @@ fun OnlineSearchResultCard(
 ) {
     val shelfTint = MaterialTheme.colorScheme.secondaryContainer
     val metaColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val plantIndex = Math.floorMod(result.key.hashCode(), shelfPlantDrawables.size)
+    val primary = MaterialTheme.colorScheme.primary
+    val orderLabel = if (showSeriesOrder && result.seriesOrder != null) {
+        if (result.seriesOrder % 1.0 == 0.0) {
+            "Book #${result.seriesOrder.toInt()}"
+        } else {
+            "Book #${result.seriesOrder}"
+        }
+    } else {
+        null
+    }
+    val labelText = buildAnnotatedString {
+        if (orderLabel != null) {
+            withStyle(SpanStyle(color = primary)) {
+                append(orderLabel)
+            }
+            if (result.authors.isNotBlank() || result.pageCount > 0) {
+                withStyle(SpanStyle(color = metaColor)) {
+                    append("  \u2022  ")
+                }
+            }
+        }
+        withStyle(SpanStyle(color = metaColor)) {
+            if (result.authors.isNotBlank()) append(result.authors)
+            if (result.pageCount > 0) {
+                if (result.authors.isNotBlank()) append("  \u2022  ")
+                append("${result.pageCount} pages")
+            }
+        }
+    }
+    val meta = listOfNotNull(
+        result.firstPublishYear?.toString(),
+        result.isbn.takeIf { it.isNotBlank() }?.let { "ISBN $it" }
+    ).joinToString(" · ")
     val resultTag = result.key.substringAfterLast('/')
+
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .testTag("search_result_$resultTag")
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(SearchShelfCoverWidth * 1.5f)
-        ) {
-            BookCoverArt(
-                title = result.title,
-                author = result.authors,
-                coverUrl = result.coverUrl,
-                cornerRadius = 3.dp,
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = 26.dp)
-                    .width(SearchShelfCoverWidth)
-            )
-            ShelfPlant(
-                plantIndex = plantIndex,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 24.dp)
-                    .size(84.dp)
-            )
-        }
-        ShelfPlank(shelfTint = shelfTint)
+        // Text block above the shelf: title above series • author • pages.
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 24.dp, end = 24.dp, top = 6.dp),
+                .padding(start = 24.dp, end = 24.dp, bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(
@@ -226,45 +229,14 @@ fun OnlineSearchResultCard(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
-            val orderLabel = if (showSeriesOrder && result.seriesOrder != null) {
-                if (result.seriesOrder % 1.0 == 0.0) {
-                    "Book #${result.seriesOrder.toInt()}"
-                } else {
-                    "Book #${result.seriesOrder}"
-                }
-            } else {
-                null
-            }
-            val labelText = buildAnnotatedString {
-                if (orderLabel != null) {
-                    withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) {
-                        append(orderLabel)
-                    }
-                    if (result.authors.isNotBlank()) {
-                        withStyle(SpanStyle(color = metaColor)) {
-                            append("  \u2022  ")
-                        }
-                    }
-                }
-                if (result.authors.isNotBlank()) {
-                    withStyle(SpanStyle(color = metaColor)) {
-                        append(result.authors)
-                    }
-                }
-            }
             if (labelText.isNotEmpty()) {
                 Text(
                     text = labelText,
                     style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            val meta = listOfNotNull(
-                result.firstPublishYear?.toString(),
-                result.pageCount.takeIf { it > 0 }?.let { "$it pp." },
-                result.isbn.takeIf { it.isNotBlank() }?.let { "ISBN $it" }
-            ).joinToString(" · ")
             if (meta.isNotEmpty()) {
                 Text(
                     text = meta,
@@ -275,6 +247,19 @@ fun OnlineSearchResultCard(
                 )
             }
         }
+        Box(modifier = Modifier.fillMaxWidth()) {
+            BookCoverArt(
+                title = result.title,
+                author = result.authors,
+                coverUrl = result.coverUrl,
+                cornerRadius = 3.dp,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 26.dp)
+                    .width(SearchShelfCoverWidth)
+            )
+        }
+        ShelfPlank(shelfTint = shelfTint)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -308,8 +293,35 @@ fun SearchBookPreviewSheet(
     var owned by remember { mutableStateOf(false) }
     val shelfTint = MaterialTheme.colorScheme.secondaryContainer
     val metaColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val primary = MaterialTheme.colorScheme.primary
     val previewCoverWidth = 100.dp
-    val plantIndex = Math.floorMod(book.key.hashCode(), shelfPlantDrawables.size)
+    val meta = listOfNotNull(
+        book.firstPublishYear?.let { "First published $it" },
+        book.isbn.takeIf { it.isNotBlank() }?.let { "ISBN $it" }
+    ).joinToString(" · ")
+    val previewOrderText = book.seriesOrder?.let { n ->
+        if (n % 1.0 == 0.0) " · #${n.toInt()}" else " · #$n"
+    }.orEmpty()
+    val labelText = buildAnnotatedString {
+        if (book.series.isNotBlank()) {
+            withStyle(SpanStyle(color = primary)) {
+                append(book.series)
+                if (previewOrderText.isNotEmpty()) append(previewOrderText)
+            }
+            if (book.authors.isNotBlank() || book.pageCount > 0) {
+                withStyle(SpanStyle(color = metaColor)) {
+                    append("  \u2022  ")
+                }
+            }
+        }
+        withStyle(SpanStyle(color = metaColor)) {
+            if (book.authors.isNotBlank()) append(book.authors)
+            if (book.pageCount > 0) {
+                if (book.authors.isNotBlank()) append("  \u2022  ")
+                append("${book.pageCount} pages")
+            }
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -324,69 +336,51 @@ fun SearchBookPreviewSheet(
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Shelf header: book on the shelf plank, labels below.
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(previewCoverWidth * 1.5f)
-                ) {
-                    BookCoverArt(
-                        title = book.title,
-                        author = book.authors,
-                        coverUrl = book.largeCoverUrl,
-                        cornerRadius = 3.dp,
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(start = 26.dp)
-                            .width(previewCoverWidth)
-                    )
-                    ShelfPlant(
-                        plantIndex = plantIndex,
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(end = 24.dp)
-                            .size(84.dp)
-                    )
-                }
-                ShelfPlank(shelfTint = shelfTint)
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 24.dp, end = 24.dp, top = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
+            // Text block above the shelf: title above series • author • pages.
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 24.dp, end = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = book.title,
+                    style = MaterialTheme.typography.headlineSmall,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (labelText.isNotEmpty()) {
                     Text(
-                        text = book.title,
-                        style = MaterialTheme.typography.headlineSmall,
-                        maxLines = 3,
+                        text = labelText,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (book.authors.isNotBlank()) {
-                        Text(
-                            text = book.authors,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    val meta = listOfNotNull(
-                        book.firstPublishYear?.let { "First published $it" },
-                        book.pageCount.takeIf { it > 0 }?.let { "$it pages" },
-                        book.isbn.takeIf { it.isNotBlank() }?.let { "ISBN $it" }
-                    ).joinToString(" · ")
-                    if (meta.isNotEmpty()) {
-                        Text(
-                            text = meta,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = metaColor,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                }
+                if (meta.isNotEmpty()) {
+                    Text(
+                        text = meta,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = metaColor,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
+
+            Box(modifier = Modifier.fillMaxWidth()) {
+                BookCoverArt(
+                    title = book.title,
+                    author = book.authors,
+                    coverUrl = book.largeCoverUrl,
+                    cornerRadius = 3.dp,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = 26.dp)
+                        .width(previewCoverWidth)
+                )
+            }
+            ShelfPlank(shelfTint = shelfTint)
 
             Column(
                 modifier = Modifier
