@@ -727,23 +727,25 @@ internal fun groupBySeriesShelves(
     val seriesEntries = resolvedPairs.filter { (_, pair) -> pair.first.isNotBlank() || pair.second.isNotBlank() }
     val standaloneBooks = resolvedPairs.filter { (_, pair) -> pair.first.isBlank() && pair.second.isBlank() }.map { it.first }
 
-    // Bridge normalized series names to seriesIds so tagged & untagged entries merge into one shelf
-    val nameToSeriesId = mutableMapOf<String, String>()
+    // Bridge seriesIds to their normalized names so entries that only have an id
+    // still join the shelf with the same series name.
+    val idToNormName = mutableMapOf<String, String>()
     seriesEntries.forEach { (_, pair) ->
         val normName = normalizeSeriesKey(pair.first)
         val cleanId = pair.second.trim().uppercase(Locale.US)
-        if (normName.isNotEmpty() && cleanId.isNotEmpty() && normName !in nameToSeriesId) {
-            nameToSeriesId[normName] = cleanId
+        if (normName.isNotEmpty() && cleanId.isNotEmpty()) {
+            idToNormName.putIfAbsent(cleanId, normName)
         }
     }
 
+    // Group by the normalized series name, not by seriesId. Books in one series
+    // sometimes have different ids (or none), and that must not split the shelf.
     val groupedSeries = seriesEntries.groupBy { (_, pair) ->
         val cleanId = pair.second.trim().uppercase(Locale.US)
         val normName = normalizeSeriesKey(pair.first)
         when {
-            cleanId.isNotEmpty() -> "series_id:$cleanId"
-            normName in nameToSeriesId -> "series_id:${nameToSeriesId[normName]}"
             normName.isNotEmpty() -> "series_name:$normName"
+            cleanId.isNotEmpty() -> "series_name:${idToNormName[cleanId] ?: cleanId}"
             else -> "series_raw:${pair.first.trim().lowercase(Locale.US)}"
         }
     }
