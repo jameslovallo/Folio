@@ -2,7 +2,6 @@ package com.example.ui.screens
 
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,7 +33,6 @@ import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
-import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -136,7 +134,7 @@ fun StoryGraphSyncScreen(
                             color = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            text = "StoryGraph",
+                            text = "Sync Your Library",
                             style = MaterialTheme.typography.displayMedium
                         )
                     }
@@ -312,41 +310,6 @@ fun StoryGraphSyncScreen(
                                 Spacer(Modifier.width(6.dp))
                                 Text("Share")
                             }
-                        }
-                    }
-                }
-            }
-
-            // Appearance: dynamic color is always on
-            item(key = "appearance_card") {
-                Card(
-                    shape = RoundedCornerShape(26.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(20.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Palette,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Column {
-                            Text("Dynamic Color", style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                text = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                    "Always on. Colors come from your wallpaper."
-                                } else {
-                                    "Uses Folio's teal & ochre palette on this Android version."
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
                         }
                     }
                 }

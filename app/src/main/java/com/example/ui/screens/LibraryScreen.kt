@@ -38,7 +38,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
@@ -294,7 +294,7 @@ fun LibraryScreen(
                                     modifier = Modifier.testTag("library_account_button")
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.AccountCircle,
+                                        imageVector = Icons.Outlined.AccountCircle,
                                         contentDescription = "Account and StoryGraph",
                                         tint = MaterialTheme.colorScheme.onSurface
                                     )
