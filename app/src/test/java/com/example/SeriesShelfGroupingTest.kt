@@ -79,6 +79,20 @@ class SeriesShelfGroupingTest {
     }
 
     @Test
+    fun keepsOneShelfWhenSeriesIdsAreMissingOrDiffer() {
+        val books = listOf(
+            BookEntity(id = 1, title = "Storm Front", authors = "Jim Butcher", series = "The Dresden Files", seriesOrder = 1.0),
+            BookEntity(id = 2, title = "Fool Moon", authors = "Jim Butcher", series = "The Dresden Files", seriesOrder = 2.0),
+            BookEntity(id = 3, title = "Grave Peril", authors = "Jim Butcher", series = "Dresden Files", seriesId = "Q2307373", seriesOrder = 3.0),
+            BookEntity(id = 4, title = "Day Off", authors = "Jim Butcher", series = "The Dresden Files", seriesOrder = 10.1)
+        )
+
+        val shelves = groupBySeriesShelves(books)
+        assertEquals(listOf("The Dresden Files"), shelves.map { it.title })
+        assertEquals(4, shelves[0].books.size)
+    }
+
+    @Test
     fun groupsThreePlusUntaggedFranchiseBooksEvenWithoutSeedSeriesTag() {
         val books = listOf(
             BookEntity(id = 1, title = "Halo: First Strike", authors = "Eric Nylund", firstPublishYear = 2003),
