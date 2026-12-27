@@ -11,7 +11,9 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
@@ -437,7 +439,16 @@ fun FolioApp(viewModel: FolioViewModel) {
             ) {
                 AnimatedContent(
                     targetState = showAccount,
-                    transitionSpec = { fadeIn() togetherWith fadeOut() },
+                    transitionSpec = {
+                        if (targetState) {
+                            // Account page slides in from the right.
+                            (slideInHorizontally { width -> width } + fadeIn()) togetherWith
+                                (slideOutHorizontally { width -> -width / 4 } + fadeOut())
+                        } else {
+                            (slideInHorizontally { width -> -width / 4 } + fadeIn()) togetherWith
+                                (slideOutHorizontally { width -> width } + fadeOut())
+                        }
+                    },
                     label = "page_content"
                 ) { account ->
                     if (account) {
@@ -461,9 +472,21 @@ fun FolioApp(viewModel: FolioViewModel) {
                             onClose = { showAccount = false }
                         )
                     } else {
+                        AnimatedContent(
+                            targetState = isSearchActive,
+                            transitionSpec = {
+                                if (targetState) {
+                                    // Search slides in from the right.
+                                    (slideInHorizontally { width -> width } + fadeIn()) togetherWith fadeOut()
+                                } else {
+                                    fadeIn() togetherWith (slideOutHorizontally { width -> width } + fadeOut())
+                                }
+                            },
+                            label = "search_content"
+                        ) { searching ->
                         LibraryScreen(
                             books = libraryState.allBooks,
-                            isSearchActive = isSearchActive,
+                            isSearchActive = searching,
                             searchQuery = searchQuery,
                             searchState = searchState,
                             previewDescription = previewDescription,
@@ -500,6 +523,7 @@ fun FolioApp(viewModel: FolioViewModel) {
                             },
                             onImportCsv = launchImport
                         )
+                        }
                     }
                 }
 
