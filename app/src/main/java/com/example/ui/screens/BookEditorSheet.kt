@@ -216,11 +216,14 @@ private fun BookDetailContent(
             .padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Header: cover on the left, metadata on the right
+        // Header: cover on the left, metadata on the right, both bottom aligned.
+        Box(modifier = Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(end = 40.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalAlignment = Alignment.Top
+            verticalAlignment = Alignment.Bottom
         ) {
             BookCoverArt(
                 title = book.title,
@@ -310,6 +313,16 @@ private fun BookDetailContent(
                 }
             }
         }
+            // Modal close button at the top right, level with the cover top.
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .testTag("detail_close_button")
+            ) {
+                Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.cd_close))
+            }
+        }
 
         // Toolbar: stacked icon + label buttons
         Row(
@@ -338,12 +351,6 @@ private fun BookDetailContent(
                     modifier = Modifier.testTag("editor_delete_button")
                 )
             }
-            DetailToolbarButton(
-                icon = Icons.Rounded.Close,
-                label = "Close",
-                onClick = onDismiss,
-                modifier = Modifier.testTag("detail_close_button")
-            )
         }
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
