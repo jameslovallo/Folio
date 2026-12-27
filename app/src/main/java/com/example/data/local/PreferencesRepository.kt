@@ -15,8 +15,12 @@ data class UserPreferences(
     val lastSyncTimestamp: Long = 0L,
     val lastLibrarySync: Long = 0L,
     val lastAudioAttachmentId: Long = 0L,
-    val lastEpubAttachmentId: Long = 0L
-)
+    val lastEpubAttachmentId: Long = 0L,
+    val boostedBookIds: String = ""
+) {
+    fun isVolumeBoosted(bookId: Long): Boolean =
+        bookId > 0L && boostedBookIds.split(',').any { it.trim() == bookId.toString() }
+}
 
 class PreferencesRepository(private val context: Context) {
     private object Keys {
@@ -25,6 +29,7 @@ class PreferencesRepository(private val context: Context) {
         val LAST_LIBRARY_SYNC = longPreferencesKey("last_library_sync")
         val LAST_AUDIO_ATTACHMENT = longPreferencesKey("last_audio_attachment_id")
         val LAST_EPUB_ATTACHMENT = longPreferencesKey("last_epub_attachment_id")
+        val BOOSTED_BOOK_IDS = stringPreferencesKey("boosted_book_ids")
     }
 
     val userPreferences: Flow<UserPreferences> = context.folioDataStore.data.map { prefs ->
@@ -33,7 +38,8 @@ class PreferencesRepository(private val context: Context) {
             lastSyncTimestamp = prefs[Keys.LAST_SYNC] ?: 0L,
             lastLibrarySync = prefs[Keys.LAST_LIBRARY_SYNC] ?: 0L,
             lastAudioAttachmentId = prefs[Keys.LAST_AUDIO_ATTACHMENT] ?: 0L,
-            lastEpubAttachmentId = prefs[Keys.LAST_EPUB_ATTACHMENT] ?: 0L
+            lastEpubAttachmentId = prefs[Keys.LAST_EPUB_ATTACHMENT] ?: 0L,
+            boostedBookIds = prefs[Keys.BOOSTED_BOOK_IDS] ?: ""
         )
     }
 
@@ -57,5 +63,18 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setLastEpubAttachment(attachmentId: Long) {
         context.folioDataStore.edit { it[Keys.LAST_EPUB_ATTACHMENT] = attachmentId }
+    }
+
+    suspend fun setBookVolumeBoost(bookId: Long, enabled: Boolean) {
+        if (bookId <= 0L) return
+        context.folioDataStore.edit { prefs ->
+            val ids = (prefs[Keys.BOOSTED_BOOK_IDS] ?: "")
+                .split(',')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .toMutableSet()
+            if (enabled) ids.add(bookId.toString()) else ids.remove(bookId.toString())
+            prefs[Keys.BOOSTED_BOOK_IDS] = ids.joinToString(",")
+        }
     }
 }

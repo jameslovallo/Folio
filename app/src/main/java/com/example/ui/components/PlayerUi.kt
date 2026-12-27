@@ -20,10 +20,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.SoundDetectionLoudSound
+import androidx.compose.material.icons.outlined.SoundDetectionLoudSound
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -336,13 +337,12 @@ fun FullPlayerOverlay(
                         .testTag("full_player_boost")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.VolumeUp,
-                        contentDescription = if (boostEnabled) "Volume boost on" else "Volume boost off",
-                        tint = if (boostEnabled) {
-                            MaterialTheme.colorScheme.primary
+                        imageVector = if (boostEnabled) {
+                            Icons.Filled.SoundDetectionLoudSound
                         } else {
-                            LocalContentColor.current
+                            Icons.Outlined.SoundDetectionLoudSound
                         },
+                        contentDescription = if (boostEnabled) "Volume boost on" else "Volume boost off",
                         modifier = Modifier.size(24.dp)
                     )
                 }

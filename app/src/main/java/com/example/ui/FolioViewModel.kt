@@ -684,6 +684,12 @@ class FolioViewModel(
         }
     }
 
+    fun setBookVolumeBoost(bookId: Long, enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setBookVolumeBoost(bookId, enabled)
+        }
+    }
+
     fun consumeRestoreAttachment() {
         _restoreAttachment.value = null
     }

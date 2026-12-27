@@ -123,6 +123,7 @@ fun FolioApp(viewModel: FolioViewModel) {
     var positionMs by remember { mutableStateOf(0L) }
     var durationMs by remember { mutableStateOf(0L) }
     var boostEnabled by remember { mutableStateOf(false) }
+    var currentAudioBookId by remember { mutableStateOf<Long?>(null) }
     var showFullPlayer by remember { mutableStateOf(false) }
     // The system back gesture closes the now playing screen before the app.
     BackHandler(enabled = showFullPlayer) { showFullPlayer = false }
@@ -176,6 +177,21 @@ fun FolioApp(viewModel: FolioViewModel) {
                 lastMediaId = mediaId
                 lastDurationMs = dur
                 nowPlayingAttachmentId = mediaId
+                val liveBookId = allAttachments.firstOrNull { it.id == mediaId }?.bookId
+                if (liveBookId != null && liveBookId != currentAudioBookId) {
+                    currentAudioBookId = liveBookId
+                    val savedBoost = viewModel.userPreferences.value.isVolumeBoosted(liveBookId)
+                    if (savedBoost != boostEnabled) {
+                        boostEnabled = savedBoost
+                        val args = Bundle().apply {
+                            putBoolean(PlaybackService.EXTRA_BOOST_ENABLED, savedBoost)
+                        }
+                        controller.sendCustomCommand(
+                            SessionCommand(PlaybackService.COMMAND_VOLUME_BOOST, Bundle.EMPTY),
+                            args
+                        )
+                    }
+                }
                 if (tick % 10 == 0 && (playing || pos > 0L)) {
                     viewModel.updateAudioProgress(mediaId, pos, dur)
                 }
@@ -197,13 +213,16 @@ fun FolioApp(viewModel: FolioViewModel) {
         }
     }
 
-    fun setVolumeBoost(enabled: Boolean) {
+    fun setVolumeBoost(enabled: Boolean, persist: Boolean = true) {
         boostEnabled = enabled
         val args = Bundle().apply { putBoolean(PlaybackService.EXTRA_BOOST_ENABLED, enabled) }
         mediaController?.sendCustomCommand(
             SessionCommand(PlaybackService.COMMAND_VOLUME_BOOST, Bundle.EMPTY),
             args
         )
+        if (persist) {
+            currentAudioBookId?.let { bookId -> viewModel.setBookVolumeBoost(bookId, enabled) }
+        }
     }
 
     fun startAudio(attachment: AttachmentEntity, autoPlay: Boolean = true) {
@@ -261,7 +280,8 @@ fun FolioApp(viewModel: FolioViewModel) {
         positionMs = startTrack.positionMs
         durationMs = startTrack.durationMs
         showFullPlayer = true
-        setVolumeBoost(false)
+        currentAudioBookId = attachment.bookId
+        setVolumeBoost(viewModel.userPreferences.value.isVolumeBoosted(attachment.bookId), persist = false)
         viewModel.setLastAudioAttachment(attachment.id)
     }
 

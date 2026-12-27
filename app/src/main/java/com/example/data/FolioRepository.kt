@@ -186,6 +186,10 @@ class FolioRepository(
         preferencesRepository.setLastEpubAttachment(attachmentId)
     }
 
+    suspend fun setBookVolumeBoost(bookId: Long, enabled: Boolean) {
+        preferencesRepository.setBookVolumeBoost(bookId, enabled)
+    }
+
     // Library folder sync
     suspend fun setLocalSyncFolder(treeUri: String) {
         preferencesRepository.setLocalSyncFolder(treeUri)
