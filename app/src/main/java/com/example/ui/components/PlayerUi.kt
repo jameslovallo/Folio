@@ -101,7 +101,8 @@ fun MiniPlayerBar(
                     author = coverAuthor,
                     coverUrl = coverUrl,
                     cornerRadius = 8.dp,
-                    modifier = Modifier.height(48.dp)
+                    // Same width as the play button, so the art is larger.
+                    modifier = Modifier.width(48.dp)
                 )
                 Column(
                     modifier = Modifier
@@ -128,7 +129,7 @@ fun MiniPlayerBar(
                     LinearProgressIndicator(
                         progress = { progress.coerceIn(0f, 1f) },
                         modifier = Modifier
-                            .padding(top = 8.dp, end = 8.dp)
+                            .padding(top = 8.dp)
                             .fillMaxWidth()
                             .height(3.dp)
                             .clip(CircleShape),
