@@ -26,13 +26,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.GenericShape
@@ -961,6 +964,11 @@ private fun ScrollingBookshelf(
     plantIndex: Int = 0,
     modifier: Modifier = Modifier
 ) {
+    // Minimum shelf height for the standard 2:3 book shape. Rows with taller
+    // covers grow to fit them, and rows with shorter covers keep this height.
+    val shelfBookHeight = coverWidth * 1.5f
+    val shelfScrollState = rememberScrollState()
+
     Column(modifier = modifier.fillMaxWidth()) {
         // Horizontal scrolling row of pure book covers extending to screen edges while keeping initial offset (16.dp + 10.dp)
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
@@ -975,13 +983,16 @@ private fun ScrollingBookshelf(
             val showPlant = books.size in 1..2 &&
                 (maxWidth - booksWidth) >= (plantSize + plantGap + plantEndPadding)
 
-            LazyRow(
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = horizontalPadding),
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = shelfBookHeight)
+                    .horizontalScroll(shelfScrollState)
+                    .padding(horizontal = horizontalPadding),
                 horizontalArrangement = Arrangement.spacedBy(bookGap),
                 verticalAlignment = Alignment.Bottom
             ) {
-                items(items = books, key = { it.id }) { book ->
+                books.forEach { book ->
                     ShelfBookCell(
                         book = book,
                         showProgress = showProgress,
@@ -1040,7 +1051,6 @@ private fun ScrollingBookshelf(
                 modifier = if (onSeriesLongClick != null) {
                     Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
                         .combinedClickable(onClick = {}, onLongClick = onSeriesLongClick)
                         .padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 6.dp)
                         .testTag("series_shelf_label")
