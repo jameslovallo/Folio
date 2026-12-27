@@ -1,38 +1,36 @@
 package com.example.ui.components
 
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -42,21 +40,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.BookEntity
 import com.example.data.model.BookFormat
 import com.example.data.model.ReadStatus
 import com.example.data.model.SearchBookResult
-import java.net.URLEncoder
 
 private val SearchShelfCoverWidth = 84.dp
 private val SearchShelfTextBottomPadding = 10.dp
@@ -148,26 +143,12 @@ fun LocalSearchResultCard(
             }
         }
         ShelfPlank(shelfTint = shelfTint)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.Start
-        ) {
-            StackedActionButton(
-                icon = Icons.AutoMirrored.Rounded.MenuBook,
-                label = "Open",
-                onClick = onClick,
-                modifier = Modifier.testTag("local_search_result_open_${book.id}")
-            )
-        }
     }
 }
 
 @Composable
 fun OnlineSearchResultCard(
     result: SearchBookResult,
-    inLibrary: Boolean,
     showSeriesOrder: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -253,41 +234,26 @@ fun OnlineSearchResultCard(
             }
         }
         ShelfPlank(shelfTint = shelfTint)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.Start
-        ) {
-            StackedActionButton(
-                icon = if (inLibrary) Icons.Rounded.CheckCircle else Icons.Rounded.Add,
-                label = if (inLibrary) "In Library" else "Add",
-                onClick = onClick,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.testTag("search_result_add_$resultTag")
-            )
-        }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SearchBookPreviewSheet(
     book: SearchBookResult,
     description: String,
     isLoadingDescription: Boolean,
+    existingBook: BookEntity?,
     onDismiss: () -> Unit,
+    onStatusChange: (BookEntity, ReadStatus) -> Unit,
     onAdd: (ReadStatus, BookFormat, Boolean) -> Unit
 ) {
-    val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var status by remember { mutableStateOf(ReadStatus.TO_READ) }
-    var format by remember { mutableStateOf(BookFormat.PRINT) }
-    var owned by remember { mutableStateOf(false) }
     val shelfTint = MaterialTheme.colorScheme.secondaryContainer
     val metaColor = MaterialTheme.colorScheme.onSurfaceVariant
     val primary = MaterialTheme.colorScheme.primary
-    val previewCoverWidth = 100.dp
+    val shelfCoverWidth = 96.dp
+    val currentStatus = existingBook?.statusEnum ?: ReadStatus.TO_READ
     val orderText = book.seriesOrder?.let { seriesOrderLabel(it) }.orEmpty()
     val countsText = buildAnnotatedString {
         val hasOrder = orderText.isNotEmpty()
@@ -310,173 +276,175 @@ fun SearchBookPreviewSheet(
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Cover on the left, text beside it, bottom aligned with space above the shelf.
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 26.dp, end = 24.dp),
-                verticalAlignment = Alignment.Bottom
-            ) {
-                BookCoverArt(
-                    title = book.title,
-                    author = book.authors,
-                    coverUrl = book.largeCoverUrl,
-                    cornerRadius = 3.dp,
-                    modifier = Modifier.width(previewCoverWidth)
-                )
-                Spacer(Modifier.width(SearchShelfCoverGap))
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(bottom = SearchShelfTextBottomPadding),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(
-                        text = book.title,
-                        style = MaterialTheme.typography.headlineSmall,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (book.series.isNotBlank()) {
-                        Text(
-                            text = book.series,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    if (countsText.isNotEmpty()) {
-                        Text(
-                            text = countsText,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = metaColor,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    if (book.authors.isNotBlank()) {
-                        Text(
-                            text = book.authors,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = metaColor,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-            ShelfPlank(shelfTint = shelfTint)
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                if (isLoadingDescription) {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                } else if (description.isNotBlank()) {
-                    MarkdownText(
-                        text = description,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = metaColor
-                    )
-                }
-
-                if (book.subjects.isNotEmpty()) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+            // Same header layout as the library detail sheet: cover left, text beside, shelf below.
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 26.dp, end = 24.dp),
+                        verticalAlignment = Alignment.Bottom
                     ) {
-                        book.subjects.take(5).forEach { subject ->
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
-                            ) {
+                        BookCoverArt(
+                            title = book.title,
+                            author = book.authors,
+                            coverUrl = book.largeCoverUrl,
+                            cornerRadius = 3.dp,
+                            modifier = Modifier.width(shelfCoverWidth)
+                        )
+                        Spacer(Modifier.width(SearchShelfCoverGap))
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(bottom = SearchShelfTextBottomPadding),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = book.title,
+                                style = MaterialTheme.typography.headlineSmall,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(end = 28.dp)
+                            )
+                            if (book.series.isNotBlank()) {
                                 Text(
-                                    text = subject,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    text = book.series,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (countsText.isNotEmpty()) {
+                                Text(
+                                    text = countsText,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = metaColor,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (book.authors.isNotBlank()) {
+                                Text(
+                                    text = book.authors,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = metaColor,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
                     }
+                    ShelfPlank(shelfTint = shelfTint)
                 }
-
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Add to Shelf", style = MaterialTheme.typography.titleSmall)
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        ReadStatus.entries.forEach { option ->
-                            FilterChip(
-                                selected = status == option,
-                                onClick = { status = option },
-                                label = { Text(option.label) },
-                                shape = CircleShape
-                            )
-                        }
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(end = 20.dp)
+                        .testTag("preview_close_button")
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        BookFormat.entries.forEach { option ->
-                            FilterChip(
-                                selected = format == option,
-                                onClick = { format = option },
-                                label = { Text(option.label) },
-                                shape = CircleShape
-                            )
-                        }
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text("Owned", style = MaterialTheme.typography.labelLarge)
-                        Switch(checked = owned, onCheckedChange = { owned = it })
-                    }
+                    Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.cd_close))
                 }
             }
 
-            // Stacked icon + label actions below the shelf content.
+            // Single horizontal option: change the library state (or add with a state).
+            var statusMenuExpanded by remember { mutableStateOf(false) }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
+                horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.Top
             ) {
-                StackedActionButton(
-                    icon = Icons.Rounded.Add,
-                    label = "Add to ${status.label}",
-                    onClick = { onAdd(status, format, owned) },
-                    tint = MaterialTheme.colorScheme.primary,
-                    labelMaxLines = 2,
-                    modifier = Modifier.testTag("preview_add_to_library_button")
+                Box {
+                    PreviewStatusButton(
+                        status = currentStatus,
+                        onClick = { statusMenuExpanded = true },
+                        modifier = Modifier.testTag("preview_status_button")
+                    )
+                    DropdownMenu(
+                        expanded = statusMenuExpanded,
+                        onDismissRequest = { statusMenuExpanded = false }
+                    ) {
+                        ReadStatus.entries.forEach { option ->
+                            DropdownMenuItem(
+                                text = { Text(option.label) },
+                                onClick = {
+                                    statusMenuExpanded = false
+                                    if (existingBook != null) {
+                                        onStatusChange(existingBook, option)
+                                    } else {
+                                        onAdd(option, BookFormat.PRINT, false)
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                modifier = Modifier.padding(horizontal = 20.dp)
+            )
+
+            if (isLoadingDescription) {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
                 )
-                StackedActionButton(
-                    icon = Icons.AutoMirrored.Rounded.OpenInNew,
-                    label = stringResource(R.string.action_open_storygraph),
-                    onClick = {
-                        val term = if (book.isbn.isNotBlank()) book.isbn else "${book.title} ${book.authors}"
-                        val url = "https://app.thestorygraph.com/browse?search_term=${URLEncoder.encode(term, "UTF-8")}"
-                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-                    },
-                    tint = metaColor,
-                    labelMaxLines = 2,
-                    modifier = Modifier.testTag("preview_open_storygraph_button")
+            } else if (description.isNotBlank()) {
+                MarkdownText(
+                    text = description,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = metaColor,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                )
+            } else {
+                Text(
+                    text = "No description available.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = metaColor,
+                    modifier = Modifier.padding(horizontal = 20.dp)
                 )
             }
-            Spacer(Modifier.height(2.dp))
         }
+    }
+}
+
+@Composable
+private fun PreviewStatusButton(
+    status: ReadStatus,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Icon(
+            imageVector = when (status) {
+                ReadStatus.CURRENTLY_READING -> Icons.AutoMirrored.Rounded.MenuBook
+                ReadStatus.READ -> Icons.Rounded.CheckCircle
+                ReadStatus.TO_READ -> Icons.Rounded.Bookmark
+                ReadStatus.DNF -> Icons.Rounded.Close
+            },
+            contentDescription = null,
+            tint = LocalContentColor.current,
+            modifier = Modifier.size(24.dp)
+        )
+        Text(
+            text = status.label,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1
+        )
     }
 }

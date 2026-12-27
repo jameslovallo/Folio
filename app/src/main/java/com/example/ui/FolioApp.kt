@@ -98,6 +98,7 @@ fun FolioApp(viewModel: FolioViewModel) {
     var isSearchActive by rememberSaveable { mutableStateOf(false) }
     var editorVisible by remember { mutableStateOf(false) }
     var editingBookId by remember { mutableStateOf<Long?>(null) }
+    var detailFromSearch by remember { mutableStateOf(false) }
     val activeEditingBook = remember(editingBookId, libraryState.allBooks) {
         editingBookId?.let { id -> libraryState.allBooks.find { it.id == id } }
     }
@@ -534,19 +535,31 @@ fun FolioApp(viewModel: FolioViewModel) {
                                 if (attachment != null) {
                                     openAttachment(attachment, resumeAudio = true)
                                 } else {
+                                    detailFromSearch = false
                                     editingBookId = book.id
                                     editorVisible = true
                                 }
                             },
                             onBookLongClick = { book ->
+                                detailFromSearch = false
                                 editingBookId = book.id
                                 editorVisible = true
+                            },
+                            onSearchBookClick = { book ->
+                                viewModel.onBookOpened(book)
+                                detailFromSearch = true
+                                editingBookId = book.id
+                                editorVisible = true
+                            },
+                            onBookStatusChange = { book, status ->
+                                viewModel.updateReadingStatus(book, status)
                             },
                             onMatchSeries = { books, targetSeries, targetSeriesId ->
                                 viewModel.matchSeriesToTarget(books, targetSeries, targetSeriesId)
                             },
                             onCoverLoadFailed = viewModel::onCoverLoadFailed,
                             onAddManualBook = {
+                                detailFromSearch = false
                                 editingBookId = null
                                 editorVisible = true
                             },
@@ -668,6 +681,7 @@ fun FolioApp(viewModel: FolioViewModel) {
                 viewModel.clearMatchSearch()
                 editorVisible = false
                 editingBookId = null
+                detailFromSearch = false
             },
             onStatusChange = { book, status ->
                 viewModel.updateReadingStatus(book, status)
@@ -722,7 +736,8 @@ fun FolioApp(viewModel: FolioViewModel) {
                 }
             } else {
                 null
-            }
+            },
+            restrictedActions = detailFromSearch
         )
     }
 }

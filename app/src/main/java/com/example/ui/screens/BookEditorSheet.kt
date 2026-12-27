@@ -112,7 +112,8 @@ fun BookEditorSheet(
     onAttachFiles: (BookEntity) -> Unit,
     onRemoveAttachment: (AttachmentEntity) -> Unit,
     onOpenAttachment: (AttachmentEntity) -> Unit,
-    onDelete: ((BookEntity) -> Unit)?
+    onDelete: ((BookEntity) -> Unit)?,
+    restrictedActions: Boolean = false
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var mode by remember(initialBook?.id) { mutableStateOf(BookSheetMode.DETAIL) }
@@ -146,7 +147,8 @@ fun BookEditorSheet(
                     onOpenBookFiles = { mode = BookSheetMode.BOOK_FILES },
                     onExploreAuthor = onExploreAuthor,
                     onExploreSeries = onExploreSeries,
-                    onDelete = onDelete?.let { deleteFn -> { deleteFn(initialBook) } }
+                    onDelete = onDelete?.let { deleteFn -> { deleteFn(initialBook) } },
+                    restrictedActions = restrictedActions
                 )
 
                 BookSheetMode.BOOK_FILES -> BookFilesContent(
@@ -202,7 +204,8 @@ private fun BookDetailContent(
     onStatusChange: (ReadStatus) -> Unit,
     onExploreAuthor: (String) -> Unit,
     onExploreSeries: (String, String, String) -> Unit,
-    onDelete: (() -> Unit)?
+    onDelete: (() -> Unit)?,
+    restrictedActions: Boolean
 ) {
     var resolvedSeriesName by remember(book.id, book.series) { mutableStateOf(book.series) }
     var resolvedSeriesId by remember(book.id, book.seriesId) { mutableStateOf(book.seriesId) }
@@ -267,8 +270,15 @@ private fun BookDetailContent(
                         modifier = Modifier
                             .width(shelfCoverWidth)
                             .clip(RoundedCornerShape(3.dp))
-                            .clickable(onClick = onOpenFindMatch)
-                            .testTag("detail_cover_button")
+                            .then(
+                                if (restrictedActions) {
+                                    Modifier
+                                } else {
+                                    Modifier
+                                        .clickable(onClick = onOpenFindMatch)
+                                        .testTag("detail_cover_button")
+                                }
+                            )
                     )
                     Spacer(Modifier.width(16.dp))
                     Column(
@@ -355,7 +365,7 @@ private fun BookDetailContent(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
+            horizontalArrangement = if (restrictedActions) Arrangement.Center else Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.Top
         ) {
             var statusMenuExpanded by remember { mutableStateOf(false) }
@@ -387,26 +397,28 @@ private fun BookDetailContent(
                     }
                 }
             }
-            DetailToolbarButton(
-                icon = Icons.Rounded.FindReplace,
-                label = "Fix Match",
-                onClick = onOpenFindMatch,
-                modifier = Modifier.testTag("find_better_match_button")
-            )
-            DetailToolbarButton(
-                icon = Icons.Rounded.AttachFile,
-                label = "Book Files",
-                onClick = onOpenBookFiles,
-                modifier = Modifier.testTag("detail_book_files_button")
-            )
-            if (onDelete != null) {
+            if (!restrictedActions) {
                 DetailToolbarButton(
-                    icon = Icons.Rounded.DeleteOutline,
-                    label = "Delete",
-                    onClick = onDelete,
-                    tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.testTag("editor_delete_button")
+                    icon = Icons.Rounded.FindReplace,
+                    label = "Fix Match",
+                    onClick = onOpenFindMatch,
+                    modifier = Modifier.testTag("find_better_match_button")
                 )
+                DetailToolbarButton(
+                    icon = Icons.Rounded.AttachFile,
+                    label = "Book Files",
+                    onClick = onOpenBookFiles,
+                    modifier = Modifier.testTag("detail_book_files_button")
+                )
+                if (onDelete != null) {
+                    DetailToolbarButton(
+                        icon = Icons.Rounded.DeleteOutline,
+                        label = "Delete",
+                        onClick = onDelete,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.testTag("editor_delete_button")
+                    )
+                }
             }
         }
 

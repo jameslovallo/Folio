@@ -144,6 +144,8 @@ fun LibraryScreen(
     onAddSearchResult: (SearchBookResult, ReadStatus, BookFormat, Boolean) -> Unit,
     onBookClick: (BookEntity) -> Unit,
     onBookLongClick: (BookEntity) -> Unit,
+    onSearchBookClick: (BookEntity) -> Unit,
+    onBookStatusChange: (BookEntity, ReadStatus) -> Unit,
     onMatchSeries: (books: List<BookEntity>, targetSeries: String, targetSeriesId: String) -> Unit,
     onCoverLoadFailed: (BookEntity) -> Unit,
     onAddManualBook: () -> Unit,
@@ -397,11 +399,11 @@ fun LibraryScreen(
                                 book = book,
                                 onClick = {
                                     focusManager.clearFocus()
-                                    onBookClick(book)
+                                    onSearchBookClick(book)
                                 },
                                 onLongClick = {
                                     focusManager.clearFocus()
-                                    onBookLongClick(book)
+                                    onSearchBookClick(book)
                                 },
                                 modifier = Modifier.padding(vertical = 6.dp)
                             )
@@ -533,11 +535,8 @@ fun LibraryScreen(
                                     items = searchState.results,
                                     key = { "online_${it.key}_${it.isbn}_${it.seriesOrder}_${it.title}" }
                                 ) { result ->
-                                    val inLibrary = existingKeys.contains(result.key) ||
-                                        (result.isbn.isNotBlank() && existingIsbns.contains(result.isbn.lowercase(Locale.US)))
                                     OnlineSearchResultCard(
                                         result = result,
-                                        inLibrary = inLibrary,
                                         showSeriesOrder = searchState.isSeriesMode,
                                         onClick = {
                                             focusManager.clearFocus()
@@ -684,11 +683,24 @@ fun LibraryScreen(
         LaunchedEffect(selected.key) {
             onLoadWorkDescription(selected.key)
         }
+        val existingBook = if (
+            existingKeys.contains(selected.key) ||
+            (selected.isbn.isNotBlank() && existingIsbns.contains(selected.isbn.lowercase(Locale.US)))
+        ) {
+            books.firstOrNull { book ->
+                book.openLibraryKey == selected.key ||
+                    (selected.isbn.isNotBlank() && book.isbnUid.isNotBlank() && book.isbnUid.lowercase(Locale.US) == selected.isbn.lowercase(Locale.US))
+            }
+        } else {
+            null
+        }
         SearchBookPreviewSheet(
             book = selected,
             description = previewDescription,
             isLoadingDescription = isLoadingDescription,
+            existingBook = existingBook,
             onDismiss = { previewBook = null },
+            onStatusChange = onBookStatusChange,
             onAdd = { status, format, owned ->
                 onAddSearchResult(selected, status, format, owned)
                 previewBook = null
