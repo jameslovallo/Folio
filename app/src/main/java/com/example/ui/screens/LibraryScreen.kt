@@ -1112,7 +1112,7 @@ private fun SeriesBookmarkRibbon(
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
             color = ribbonContent,
             maxLines = 1
         )
