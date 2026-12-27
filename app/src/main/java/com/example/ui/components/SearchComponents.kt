@@ -68,7 +68,6 @@ fun LocalSearchResultCard(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val shelfTint = MaterialTheme.colorScheme.secondaryContainer
     val metaColor = MaterialTheme.colorScheme.onSurfaceVariant
     val primary = MaterialTheme.colorScheme.primary
     val author = book.authors.ifBlank { "Unknown Author" }
@@ -142,7 +141,7 @@ fun LocalSearchResultCard(
                 )
             }
         }
-        ShelfPlank(shelfTint = shelfTint)
+        ShelfPlank()
     }
 }
 
@@ -153,7 +152,6 @@ fun OnlineSearchResultCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val shelfTint = MaterialTheme.colorScheme.secondaryContainer
     val metaColor = MaterialTheme.colorScheme.onSurfaceVariant
     val primary = MaterialTheme.colorScheme.primary
     val orderText = if (showSeriesOrder && result.seriesOrder != null) {
@@ -233,7 +231,7 @@ fun OnlineSearchResultCard(
                 }
             }
         }
-        ShelfPlank(shelfTint = shelfTint)
+        ShelfPlank()
     }
 }
 
@@ -249,7 +247,6 @@ fun SearchBookPreviewSheet(
     onAdd: (ReadStatus, BookFormat, Boolean) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val shelfTint = MaterialTheme.colorScheme.secondaryContainer
     val metaColor = MaterialTheme.colorScheme.onSurfaceVariant
     val primary = MaterialTheme.colorScheme.primary
     val shelfCoverWidth = 96.dp
@@ -332,7 +329,7 @@ fun SearchBookPreviewSheet(
                             }
                         }
                     }
-                    ShelfPlank(shelfTint = shelfTint)
+                    ShelfPlank()
                 }
                 IconButton(
                     onClick = onDismiss,

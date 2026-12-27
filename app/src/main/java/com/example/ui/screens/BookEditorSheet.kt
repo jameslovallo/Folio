@@ -237,7 +237,6 @@ private fun BookDetailContent(
     val effectiveSeries = book.series.ifBlank { resolvedSeriesName }
     val effectiveSeriesId = book.seriesId.ifBlank { resolvedSeriesId }
     val metaColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val shelfTint = MaterialTheme.colorScheme.secondaryContainer
     val shelfCoverWidth = 96.dp
     val authorLine = book.authors.ifBlank { book.primaryAuthor }
     val canSearchAuthor = book.primaryAuthor.isNotBlank() && book.primaryAuthor != "Unknown Author"
@@ -350,7 +349,7 @@ private fun BookDetailContent(
                         }
                     }
                 }
-                ShelfPlank(shelfTint = shelfTint)
+                ShelfPlank()
             }
             IconButton(
                 onClick = onDismiss,

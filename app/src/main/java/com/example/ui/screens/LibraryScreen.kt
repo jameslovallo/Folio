@@ -215,8 +215,6 @@ fun LibraryScreen(
         books.mapNotNull { it.isbnUid.takeIf { i -> i.isNotBlank() }?.lowercase(Locale.US) }.toSet()
     }
 
-    val unifiedShelfTint = MaterialTheme.colorScheme.secondaryContainer
-
     BoxWithConstraints(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val coverWidth = if (maxWidth >= 600.dp) 120.dp else 104.dp
 
@@ -571,7 +569,6 @@ fun LibraryScreen(
                         ScrollingBookshelf(
                             books = readingBooks,
                             coverWidth = coverWidth,
-                            shelfTint = unifiedShelfTint,
                             title = null,
                             authorSummary = null,
                             isSeries = false,
@@ -601,7 +598,6 @@ fun LibraryScreen(
                         ScrollingBookshelf(
                             books = shelf.books,
                             coverWidth = coverWidth,
-                            shelfTint = unifiedShelfTint,
                             title = shelf.title,
                             authorSummary = shelf.authorSummary,
                             isSeries = shelf.isSeries,
@@ -636,7 +632,6 @@ fun LibraryScreen(
                         ScrollingBookshelf(
                             books = shelf.books,
                             coverWidth = coverWidth,
-                            shelfTint = unifiedShelfTint,
                             title = shelf.title,
                             authorSummary = shelf.authorSummary,
                             isSeries = shelf.isSeries,
@@ -963,7 +958,6 @@ private fun SectionHeading(
 private fun ScrollingBookshelf(
     books: List<BookEntity>,
     coverWidth: Dp,
-    shelfTint: Color,
     title: String?,
     authorSummary: String?,
     isSeries: Boolean,
@@ -1031,7 +1025,7 @@ private fun ScrollingBookshelf(
             }
         }
 
-        ShelfPlank(shelfTint = shelfTint)
+        ShelfPlank()
 
         // Shelf text label BELOW the plank (never below individual books)
         if (!title.isNullOrBlank()) {
