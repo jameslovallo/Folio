@@ -124,6 +124,15 @@ class FolioViewModel(
     private val _isSyncing = MutableStateFlow(false)
     val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
 
+    private val _syncProgress = MutableStateFlow<Float?>(null)
+    val syncProgress: StateFlow<Float?> = _syncProgress.asStateFlow()
+
+    private val _isAttachingFiles = MutableStateFlow(false)
+    val isAttachingFiles: StateFlow<Boolean> = _isAttachingFiles.asStateFlow()
+
+    private val _attachProgress = MutableStateFlow<Float?>(null)
+    val attachProgress: StateFlow<Float?> = _attachProgress.asStateFlow()
+
     init {
         // Restore the last open ebook or audiobook when the app starts.
         viewModelScope.launch {
@@ -624,9 +633,15 @@ class FolioViewModel(
     // Attached files, reader & player progress
     fun attachFiles(book: BookEntity, uris: List<Uri>) {
         viewModelScope.launch {
-            val added = uris.mapNotNull { uri ->
-                runCatching { repository.addAttachment(book, null, uri) }.getOrNull()
-            }
+            _isAttachingFiles.value = true
+            _attachProgress.value = 0f
+            val added = runCatching {
+                repository.addAttachments(book, null, uris) { progress ->
+                    _attachProgress.value = progress
+                }
+            }.getOrElse { emptyList() }
+            _isAttachingFiles.value = false
+            _attachProgress.value = null
             val message = when {
                 added.isEmpty() -> "Could not load those files"
                 added.size == 1 -> "Loaded \"${added.first().displayName}\""
@@ -684,8 +699,12 @@ class FolioViewModel(
     fun pushLibrary() {
         viewModelScope.launch {
             _isSyncing.value = true
-            val result = runCatching { repository.pushLibraryToFolder() }.getOrNull()
+            _syncProgress.value = 0f
+            val result = runCatching {
+                repository.pushLibraryToFolder { progress -> _syncProgress.value = progress }
+            }.getOrNull()
             _isSyncing.value = false
+            _syncProgress.value = null
             _events.emit(UiEvent.Snackbar(result?.message ?: "Sync failed"))
         }
     }
@@ -693,8 +712,12 @@ class FolioViewModel(
     fun pullLibrary() {
         viewModelScope.launch {
             _isSyncing.value = true
-            val result = runCatching { repository.pullLibraryFromFolder() }.getOrNull()
+            _syncProgress.value = 0f
+            val result = runCatching {
+                repository.pullLibraryFromFolder { progress -> _syncProgress.value = progress }
+            }.getOrNull()
             _isSyncing.value = false
+            _syncProgress.value = null
             _events.emit(UiEvent.Snackbar(result?.message ?: "Restore failed"))
         }
     }

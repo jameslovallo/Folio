@@ -73,10 +73,12 @@ class FolioRepository(
     suspend fun addAttachment(
         book: BookEntity,
         requestedKind: String?,
-        uri: Uri
+        uri: Uri,
+        onProgress: (copiedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> }
     ): AttachmentEntity? = withContext(Dispatchers.IO) {
         if (book.id == 0L) return@withContext null
-        val imported = LibraryFiles.importFromUri(filesContext, uri, book, requestedKind) ?: return@withContext null
+        val imported = LibraryFiles.importFromUri(filesContext, uri, book, requestedKind, onProgress)
+            ?: return@withContext null
         val (relativePath, displayName, kind) = imported
         val entity = AttachmentEntity(
             bookId = book.id,
@@ -90,12 +92,58 @@ class FolioRepository(
         entity.copy(id = id)
     }
 
-    suspend fun addAudioFolder(
+    /** Copies several picked files into the library and reports one combined progress value from 0 to 1. */
+    suspend fun addAttachments(
         book: BookEntity,
-        treeUri: Uri
+        requestedKind: String?,
+        uris: List<Uri>,
+        onProgress: (Float) -> Unit = {}
     ): List<AttachmentEntity> = withContext(Dispatchers.IO) {
         if (book.id == 0L) return@withContext emptyList()
-        val imported = LibraryFiles.importAudioFolder(filesContext, treeUri, book)
+        val sizes = uris.map { LibraryFiles.sizeFor(filesContext, it) }
+        val totalBytes = sizes.sum()
+        var completedBytes = 0L
+        val added = mutableListOf<AttachmentEntity>()
+        onProgress(0f)
+        uris.forEachIndexed { index, uri ->
+            val imported = runCatching {
+                LibraryFiles.importFromUri(filesContext, uri, book, requestedKind) { copied, _ ->
+                    if (totalBytes > 0L) {
+                        onProgress(((completedBytes + copied).toFloat() / totalBytes).coerceIn(0f, 1f))
+                    }
+                }
+            }.getOrNull()
+            if (imported != null) {
+                val (relativePath, displayName, kind) = imported
+                val entity = AttachmentEntity(
+                    bookId = book.id,
+                    kind = kind,
+                    displayName = displayName,
+                    relativePath = relativePath,
+                    mimeType = LibraryFiles.mimeForName(displayName, kind),
+                    addedAt = System.currentTimeMillis()
+                )
+                val id = attachmentDao.insert(entity)
+                added.add(entity.copy(id = id))
+            }
+            completedBytes += sizes[index]
+            if (totalBytes > 0L) {
+                onProgress((completedBytes.toFloat() / totalBytes).coerceIn(0f, 1f))
+            }
+        }
+        onProgress(1f)
+        added
+    }
+
+    suspend fun addAudioFolder(
+        book: BookEntity,
+        treeUri: Uri,
+        onProgress: (Float) -> Unit = {}
+    ): List<AttachmentEntity> = withContext(Dispatchers.IO) {
+        if (book.id == 0L) return@withContext emptyList()
+        val imported = LibraryFiles.importAudioFolder(filesContext, treeUri, book) { copied, total ->
+            if (total > 0L) onProgress((copied.toFloat() / total).coerceIn(0f, 1f))
+        }
         val added = mutableListOf<AttachmentEntity>()
         for ((relativePath, displayName, kind) in imported) {
             val entity = AttachmentEntity(
@@ -109,6 +157,7 @@ class FolioRepository(
             val id = attachmentDao.insert(entity)
             added.add(entity.copy(id = id))
         }
+        onProgress(1f)
         added
     }
 
@@ -142,16 +191,20 @@ class FolioRepository(
         preferencesRepository.setLocalSyncFolder(treeUri)
     }
 
-    suspend fun pushLibraryToFolder(): LibrarySyncManager.SyncResult {
+    suspend fun pushLibraryToFolder(
+        onProgress: (Float) -> Unit = {}
+    ): LibrarySyncManager.SyncResult {
         val prefs = preferencesRepository.userPreferences.first()
-        val result = syncManager.push(prefs)
+        val result = syncManager.push(prefs, onProgress)
         if (result.success) preferencesRepository.setLastLibrarySync(System.currentTimeMillis())
         return result
     }
 
-    suspend fun pullLibraryFromFolder(): LibrarySyncManager.SyncResult {
+    suspend fun pullLibraryFromFolder(
+        onProgress: (Float) -> Unit = {}
+    ): LibrarySyncManager.SyncResult {
         val prefs = preferencesRepository.userPreferences.first()
-        val result = syncManager.pull(prefs)
+        val result = syncManager.pull(prefs, onProgress)
         if (result.success) preferencesRepository.setLastLibrarySync(System.currentTimeMillis())
         return result
     }

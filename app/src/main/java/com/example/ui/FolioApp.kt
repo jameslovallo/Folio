@@ -81,6 +81,9 @@ fun FolioApp(viewModel: FolioViewModel) {
     val preferences by viewModel.userPreferences.collectAsStateWithLifecycle()
     val allAttachments by viewModel.allAttachments.collectAsStateWithLifecycle()
     val isSyncing by viewModel.isSyncing.collectAsStateWithLifecycle()
+    val syncProgress by viewModel.syncProgress.collectAsStateWithLifecycle()
+    val isAttachingFiles by viewModel.isAttachingFiles.collectAsStateWithLifecycle()
+    val attachProgress by viewModel.attachProgress.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val searchState by viewModel.searchState.collectAsStateWithLifecycle()
     val previewDescription by viewModel.previewDescription.collectAsStateWithLifecycle()
@@ -465,6 +468,7 @@ fun FolioApp(viewModel: FolioViewModel) {
                             localTreeUri = preferences.localTreeUri,
                             lastLibrarySync = preferences.lastLibrarySync,
                             isSyncing = isSyncing,
+                            syncProgress = syncProgress,
                             onPickLocalFolder = { localFolderLauncher.launch(null) },
                             onPushLibrary = viewModel::pushLibrary,
                             onPullLibrary = viewModel::pullLibrary,
@@ -615,6 +619,8 @@ fun FolioApp(viewModel: FolioViewModel) {
         BookEditorSheet(
             initialBook = activeEditingBook,
             attachments = editingAttachments,
+            isAttachingFiles = isAttachingFiles,
+            attachProgress = attachProgress,
             matchSearchState = matchSearchState,
             onDismiss = {
                 viewModel.clearMatchSearch()

@@ -78,6 +78,7 @@ import com.example.data.model.SearchBookResult
 import com.example.ui.SearchUiState
 import com.example.ui.components.BookCoverArt
 import com.example.ui.components.MarkdownText
+import kotlin.math.roundToInt
 
 private enum class BookSheetMode {
     DETAIL,
@@ -91,6 +92,8 @@ private enum class BookSheetMode {
 fun BookEditorSheet(
     initialBook: BookEntity?,
     attachments: List<AttachmentEntity>,
+    isAttachingFiles: Boolean,
+    attachProgress: Float?,
     matchSearchState: SearchUiState,
     onDismiss: () -> Unit,
     onStatusChange: (BookEntity, ReadStatus) -> Unit,
@@ -147,6 +150,8 @@ fun BookEditorSheet(
                 BookSheetMode.BOOK_FILES -> BookFilesContent(
                     book = initialBook,
                     attachments = attachments,
+                    isAttachingFiles = isAttachingFiles,
+                    attachProgress = attachProgress,
                     onAttachFiles = { onAttachFiles(initialBook) },
                     onRemoveAttachment = onRemoveAttachment,
                     onOpenAttachment = onOpenAttachment,
@@ -459,6 +464,8 @@ private fun DetailToolbarButton(
 private fun BookFilesContent(
     book: BookEntity,
     attachments: List<AttachmentEntity>,
+    isAttachingFiles: Boolean,
+    attachProgress: Float?,
     onAttachFiles: () -> Unit,
     onRemoveAttachment: (AttachmentEntity) -> Unit,
     onOpenAttachment: (AttachmentEntity) -> Unit,
@@ -495,6 +502,46 @@ private fun BookFilesContent(
             }
         }
 
+        if (isAttachingFiles) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("files_copy_loading")
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Copying files…",
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    val progress = attachProgress
+                    if (progress != null) {
+                        LinearProgressIndicator(
+                            progress = { progress.coerceIn(0f, 1f) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("files_copy_progress")
+                        )
+                        Text(
+                            text = "${(progress.coerceIn(0f, 1f) * 100).roundToInt()}%",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        LinearProgressIndicator(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("files_copy_progress")
+                        )
+                    }
+                }
+            }
+        }
+
         if (attachments.isEmpty()) {
             Text(
                 text = "Load EPUB or audiobook files. Files are stored by author, series, and title in your library folder.",
@@ -503,6 +550,7 @@ private fun BookFilesContent(
             )
             FilledTonalButton(
                 onClick = onAttachFiles,
+                enabled = !isAttachingFiles,
                 shape = CircleShape,
                 modifier = Modifier
                     .fillMaxWidth()

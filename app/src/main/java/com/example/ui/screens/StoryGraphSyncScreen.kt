@@ -55,6 +55,7 @@ import com.example.data.model.CsvImportResult
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private fun formatSyncDate(timestamp: Long): String =
     SimpleDateFormat("MMM d, yyyy · h:mm a", Locale.US).format(Date(timestamp))
@@ -73,6 +74,7 @@ fun StoryGraphSyncScreen(
     localTreeUri: String,
     lastLibrarySync: Long,
     isSyncing: Boolean,
+    syncProgress: Float?,
     onPickLocalFolder: () -> Unit,
     onPushLibrary: () -> Unit,
     onPullLibrary: () -> Unit,
@@ -203,7 +205,28 @@ fun StoryGraphSyncScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         if (isSyncing) {
-                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                val progress = syncProgress
+                                if (progress != null) {
+                                    LinearProgressIndicator(
+                                        progress = { progress.coerceIn(0f, 1f) },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("sync_progress")
+                                    )
+                                    Text(
+                                        text = "${(progress.coerceIn(0f, 1f) * 100).roundToInt()}% transferred",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                } else {
+                                    LinearProgressIndicator(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("sync_progress")
+                                    )
+                                }
+                            }
                         }
                         if (hasFolder) {
                             Row(

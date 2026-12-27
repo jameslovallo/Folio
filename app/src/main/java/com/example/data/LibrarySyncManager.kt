@@ -26,30 +26,46 @@ class LibrarySyncManager(
 ) {
     data class SyncResult(val success: Boolean, val message: String)
 
-    suspend fun push(preferences: UserPreferences): SyncResult = withContext(Dispatchers.IO) {
+    suspend fun push(
+        preferences: UserPreferences,
+        onProgress: (Float) -> Unit = {}
+    ): SyncResult = withContext(Dispatchers.IO) {
         runCatching {
             val tree = localTree(preferences) ?: return@runCatching SyncResult(false, "Choose a local sync folder first")
             val books = bookDao.getAllBooksSnapshot()
             val attachments = attachmentDao.getAllSnapshot()
             writeLocalBytes(tree, listOf(MANIFEST_NAME), payload(books, attachments).toString().toByteArray(Charsets.UTF_8))
+            val files = attachments.mapNotNull { attachment ->
+                LibraryFiles.fileFor(context, attachment.relativePath).takeIf { it.exists() }?.let { attachment to it }
+            }
+            val totalBytes = files.sumOf { it.second.length().coerceAtLeast(0L) }
+            var copiedBytes = 0L
+            onProgress(0f)
             var uploadedFiles = 0
-            for (attachment in attachments) {
-                val file = LibraryFiles.fileFor(context, attachment.relativePath)
-                if (!file.exists()) continue
+            for ((attachment, file) in files) {
                 file.inputStream().use { input ->
                     openLocalOutput(tree, attachment.relativePath.split('/')).use { output ->
-                        input.copyTo(output)
+                        copyWithProgress(input, output) { delta ->
+                            copiedBytes += delta
+                            if (totalBytes > 0L) {
+                                onProgress((copiedBytes.toFloat() / totalBytes).coerceIn(0f, 1f))
+                            }
+                        }
                     }
                 }
                 uploadedFiles++
             }
+            onProgress(1f)
             SyncResult(true, "Synced ${books.size} books and $uploadedFiles files to local folder")
         }.getOrElse { error ->
             SyncResult(false, error.localizedMessage ?: "Sync failed")
         }
     }
 
-    suspend fun pull(preferences: UserPreferences): SyncResult = withContext(Dispatchers.IO) {
+    suspend fun pull(
+        preferences: UserPreferences,
+        onProgress: (Float) -> Unit = {}
+    ): SyncResult = withContext(Dispatchers.IO) {
         runCatching {
             val tree = localTree(preferences) ?: return@runCatching SyncResult(false, "Choose a local sync folder first")
             val doc = findLocalFile(tree, listOf(MANIFEST_NAME)) ?: return@runCatching SyncResult(false, "No library backup found in the local folder")
@@ -83,18 +99,41 @@ class LibrarySyncManager(
                 booksChanged++
             }
 
-            var filesRestored = 0
+            // Collect the files that must be copied first, so total copy progress is known.
+            val toApply = mutableListOf<Pair<AttachmentEntity, Long>>()
+            val pendingRestores = mutableListOf<Pair<DocumentFile, File>>()
             for (i in 0 until attachmentsArray.length()) {
                 val obj = attachmentsArray.optJSONObject(i) ?: continue
                 val incoming = attachmentFromJson(obj)
                 val mappedBookId = idMap[incoming.bookId] ?: continue
                 if (incoming.relativePath.isBlank()) continue
+                toApply.add(incoming to mappedBookId)
                 val restoring = LibraryFiles.fileFor(context, incoming.relativePath)
                 if (!restoring.exists()) {
-                    val restored = findLocalFile(tree, incoming.relativePath.split('/'))
-                        ?.let { copyLocalToFile(it, restoring) } ?: false
-                    if (restored) filesRestored++
+                    val localDoc = findLocalFile(tree, incoming.relativePath.split('/'))
+                    if (localDoc != null) pendingRestores.add(localDoc to restoring)
                 }
+            }
+            val totalBytes = pendingRestores.sumOf { it.first.length().coerceAtLeast(0L) }
+            var copiedBytes = 0L
+            onProgress(0f)
+            var filesRestored = 0
+            for ((localDoc, restoring) in pendingRestores) {
+                val restored = copyLocalToFile(localDoc, restoring) { delta ->
+                    copiedBytes += delta
+                    if (totalBytes > 0L) {
+                        onProgress((copiedBytes.toFloat() / totalBytes).coerceIn(0f, 1f))
+                    }
+                } ?: false
+                if (restored) {
+                    filesRestored++
+                } else {
+                    copiedBytes += localDoc.length().coerceAtLeast(0L)
+                }
+            }
+            onProgress(1f)
+
+            for ((incoming, mappedBookId) in toApply) {
                 val existing = attachmentDao.findByBookAndName(mappedBookId, incoming.displayName)
                 if (existing != null) {
                     attachmentDao.update(
@@ -147,13 +186,32 @@ class LibrarySyncManager(
         openLocalOutput(root, segments).use { it.write(bytes) }
     }
 
-    private fun copyLocalToFile(doc: DocumentFile, dest: File): Boolean {
+    private fun copyLocalToFile(
+        doc: DocumentFile,
+        dest: File,
+        onChunk: (Long) -> Unit = {}
+    ): Boolean {
         val input = context.contentResolver.openInputStream(doc.uri) ?: return false
         input.use { src ->
             dest.parentFile?.mkdirs()
-            dest.outputStream().use { dst -> src.copyTo(dst) }
+            dest.outputStream().use { dst -> copyWithProgress(src, dst, onChunk) }
         }
         return true
+    }
+
+    private fun copyWithProgress(
+        input: java.io.InputStream,
+        output: java.io.OutputStream,
+        onChunk: (Long) -> Unit
+    ) {
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val read = input.read(buffer)
+            if (read <= 0) break
+            output.write(buffer, 0, read)
+            onChunk(read.toLong())
+        }
+        output.flush()
     }
 
     private fun findLocalFile(root: DocumentFile, segments: List<String>): DocumentFile? {

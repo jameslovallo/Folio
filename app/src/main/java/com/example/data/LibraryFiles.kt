@@ -7,6 +7,8 @@ import androidx.documentfile.provider.DocumentFile
 import com.example.data.model.AttachmentKinds
 import com.example.data.model.BookEntity
 import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
 
 /**
  * Attached book files live in app storage under:
@@ -41,6 +43,32 @@ object LibraryFiles {
             }
         }.getOrNull()
         return name?.takeIf { it.isNotBlank() } ?: fallback
+    }
+
+    /** Returns the size in bytes of a picked document, or 0 when it is unknown. */
+    fun sizeFor(context: Context, uri: Uri): Long {
+        val size = runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else null
+            }
+        }.getOrNull()
+        return (size ?: 0L).coerceAtLeast(0L)
+    }
+
+    /** Copies streams in chunks and reports each chunk size so callers can show progress. */
+    fun copyWithProgress(
+        input: InputStream,
+        output: OutputStream,
+        onChunk: (Long) -> Unit
+    ) {
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val read = input.read(buffer)
+            if (read <= 0) break
+            output.write(buffer, 0, read)
+            onChunk(read.toLong())
+        }
+        output.flush()
     }
 
     fun mimeFor(context: Context, uri: Uri, kind: String, name: String): String {
@@ -123,12 +151,16 @@ object LibraryFiles {
     fun importAudioFolder(
         context: Context,
         treeUri: Uri,
-        book: BookEntity
+        book: BookEntity,
+        onProgress: (copiedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> }
     ): List<Triple<String, String, String>> {
         val tree = runCatching { DocumentFile.fromTreeUri(context, treeUri) }.getOrNull() ?: return emptyList()
         val audioDocs = tree.listFiles()
             .filter { doc -> doc.isFile && (doc.name?.let { isAudioName(it) } == true) }
             .sortedWith(compareBy(naturalNameOrder) { it.name ?: "" })
+        val totalBytes = audioDocs.sumOf { it.length().coerceAtLeast(0L) }
+        var copiedBytes = 0L
+        onProgress(0L, totalBytes)
         val imported = mutableListOf<Triple<String, String, String>>()
         for (doc in audioDocs) {
             val name = doc.name ?: continue
@@ -137,11 +169,24 @@ object LibraryFiles {
             val ok = runCatching {
                 dest.parentFile?.mkdirs()
                 val input = context.contentResolver.openInputStream(doc.uri) ?: return@runCatching false
-                input.use { src -> dest.outputStream().use { dst -> src.copyTo(dst) } }
+                input.use { src ->
+                    dest.outputStream().use { dst ->
+                        copyWithProgress(src, dst) { delta ->
+                            copiedBytes += delta
+                            onProgress(copiedBytes, totalBytes)
+                        }
+                    }
+                }
                 true
             }.getOrDefault(false)
-            if (ok) imported.add(Triple(relPath, name, AttachmentKinds.AUDIO))
+            if (ok) {
+                imported.add(Triple(relPath, name, AttachmentKinds.AUDIO))
+            } else {
+                copiedBytes += doc.length().coerceAtLeast(0L)
+                onProgress(copiedBytes, totalBytes)
+            }
         }
+        onProgress(totalBytes, totalBytes)
         return imported
     }
 
@@ -150,17 +195,29 @@ object LibraryFiles {
         context: Context,
         uri: Uri,
         book: BookEntity,
-        requestedKind: String?
+        requestedKind: String?,
+        onProgress: (copiedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> }
     ): Triple<String, String, String>? {
         val fallbackName = if (requestedKind == AttachmentKinds.AUDIO) "audiobook" else "book.epub"
         val displayName = displayNameFor(context, uri, fallbackName)
         val kind = kindFor(displayName, requestedKind)
         val relPath = uniqueRelativePath(context, book, displayName)
         val dest = fileFor(context, relPath)
+        val totalBytes = sizeFor(context, uri)
         return runCatching {
             dest.parentFile?.mkdirs()
             val stream = context.contentResolver.openInputStream(uri) ?: return null
-            stream.use { input -> dest.outputStream().use { output -> input.copyTo(output) } }
+            onProgress(0L, totalBytes)
+            var copied = 0L
+            stream.use { input ->
+                dest.outputStream().use { output ->
+                    copyWithProgress(input, output) { delta ->
+                        copied += delta
+                        onProgress(copied, totalBytes)
+                    }
+                }
+            }
+            onProgress(totalBytes, totalBytes)
             Triple(relPath, displayName, kind)
         }.getOrNull()
     }
