@@ -91,6 +91,7 @@ fun BookEditorSheet(
     onStatusChange: (BookEntity, ReadStatus) -> Unit,
     onProgressChange: (BookEntity, Int) -> Unit,
     onLookupSeries: (BookEntity, (String, String) -> Unit) -> Unit,
+    onLookupDescription: (BookEntity, () -> Unit) -> Unit,
     onSearchMatchCandidates: (String) -> Unit,
     onClearMatchSearch: () -> Unit,
     onApplyMatch: (BookEntity, SearchBookResult) -> Unit,
@@ -122,6 +123,7 @@ fun BookEditorSheet(
                     book = initialBook,
                     onDismiss = onDismiss,
                     onLookupSeries = onLookupSeries,
+                    onLookupDescription = onLookupDescription,
                     onOpenFindMatch = {
                         onSearchMatchCandidates(
                             listOf(initialBook.title, initialBook.primaryAuthor.takeIf { it != "Unknown Author" }.orEmpty())
@@ -183,6 +185,7 @@ private fun BookDetailContent(
     onOpenFindMatch: () -> Unit,
     onOpenBookFiles: () -> Unit,
     onLookupSeries: (BookEntity, (String, String) -> Unit) -> Unit,
+    onLookupDescription: (BookEntity, () -> Unit) -> Unit,
     onExploreAuthor: (String) -> Unit,
     onExploreSeries: (String, String, String) -> Unit,
     onDelete: (() -> Unit)?
@@ -190,6 +193,16 @@ private fun BookDetailContent(
     var resolvedSeriesName by remember(book.id, book.series) { mutableStateOf(book.series) }
     var resolvedSeriesId by remember(book.id, book.seriesId) { mutableStateOf(book.seriesId) }
     var isResolvingSeries by remember(book.id) { mutableStateOf(book.series.isBlank() || book.seriesId.isBlank()) }
+    var isLoadingDescription by remember(book.id) { mutableStateOf(book.description.isBlank()) }
+
+    LaunchedEffect(book.id) {
+        if (book.description.isBlank()) {
+            isLoadingDescription = true
+            onLookupDescription(book) { isLoadingDescription = false }
+        } else {
+            isLoadingDescription = false
+        }
+    }
 
     LaunchedEffect(book.id) {
         if (book.series.isBlank() || book.seriesId.isBlank()) {
@@ -356,11 +369,21 @@ private fun BookDetailContent(
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
         // Description
-        Text(
-            text = book.description.ifBlank { "No description available." },
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        if (book.description.isNotBlank()) {
+            Text(
+                text = book.description,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else if (isLoadingDescription) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        } else {
+            Text(
+                text = "No description available.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 

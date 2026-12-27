@@ -627,9 +627,8 @@ fun FolioApp(viewModel: FolioViewModel) {
             onProgressChange = { book, delta ->
                 viewModel.incrementProgress(book, delta)
             },
-            onLookupSeries = { book, onComplete ->
-                viewModel.lookupSeriesForBook(book, onComplete)
-            },
+                        onLookupSeries = { book, onComplete -> viewModel.lookupSeriesForBook(book, onComplete) },
+            onLookupDescription = { book, onComplete -> viewModel.lookupBookDescription(book, onComplete) },
             onSearchMatchCandidates = viewModel::searchMatchCandidates,
             onClearMatchSearch = viewModel::clearMatchSearch,
             onApplyMatch = { book, match ->

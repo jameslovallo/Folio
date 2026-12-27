@@ -587,6 +587,17 @@ class FolioViewModel(
         )
     }
 
+    fun lookupBookDescription(book: BookEntity, onComplete: () -> Unit = {}) {
+        if (book.description.isNotBlank()) {
+            onComplete()
+            return
+        }
+        viewModelScope.launch {
+            runCatching { repository.fetchBookDescription(book) }
+            onComplete()
+        }
+    }
+
     fun loadWorkDescription(workKey: String) {
         _previewDescription.value = ""
         if (workKey.isBlank()) return

@@ -260,6 +260,42 @@ class FolioRepository(
         }.getOrDefault("")
     }
 
+    /**
+     * Finds a description for a book that has none, from Open Library, and
+     * saves it on the book row so it stays available offline.
+     */
+    suspend fun fetchBookDescription(book: BookEntity): String = withContext(Dispatchers.IO) {
+        if (book.description.isNotBlank()) return@withContext book.description
+        var workKey = book.openLibraryKey.trim()
+        if (!workKey.startsWith("/works/")) workKey = ""
+        if (workKey.isBlank()) {
+            workKey = runCatching {
+                val isbn = book.isbnUid.trim().replace("-", "").replace(" ", "")
+                val docs = if (isbn.length >= 10) {
+                    openLibraryService.searchBooks(isbn = isbn).docs
+                } else {
+                    openLibraryService.searchBooks(
+                        title = book.title,
+                        author = book.primaryAuthor.takeIf { it != "Unknown Author" }
+                    ).docs
+                }
+                docs.firstOrNull { it.key.startsWith("/works/") }?.key.orEmpty()
+            }.getOrDefault("")
+        }
+        if (workKey.isBlank()) return@withContext ""
+        val fetched = fetchWorkDescription(workKey)
+        if (fetched.isNotBlank()) {
+            runCatching {
+                bookDao.getBookById(book.id)?.let { current ->
+                    if (current.description.isBlank()) {
+                        bookDao.updateBook(current.copy(description = fetched))
+                    }
+                }
+            }
+        }
+        fetched
+    }
+
     suspend fun addSearchResult(
         result: SearchBookResult,
         status: ReadStatus,
