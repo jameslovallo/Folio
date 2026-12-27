@@ -1141,12 +1141,7 @@ private fun ShelfBookCell(
     shelfHeight: Dp,
     modifier: Modifier = Modifier
 ) {
-    val coverShape = RoundedCornerShape(
-        topStart = 8.dp,
-        topEnd = 8.dp,
-        bottomStart = 3.dp,
-        bottomEnd = 3.dp
-    )
+    val coverShape = RoundedCornerShape(3.dp)
     Box(
         modifier = modifier.height(shelfHeight),
         contentAlignment = Alignment.BottomCenter
