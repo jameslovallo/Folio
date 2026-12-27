@@ -42,6 +42,87 @@ private val inlineRegex = Regex(
     """\*\*(.+?)\*\*|__(.+?)__|\*(.+?)\*|_(.+?)_|`([^`]+)`|\[([^\]]+)]\(([^)\s]+)\)"""
 )
 
+private val htmlDetectRegex = Regex(
+    """<\s*/?\s*(p|br|i|em|b|strong|a|ul|ol|li|blockquote|h[1-6]|div|span|hr|code|u|s|del|strike|small|big|sup|sub|font|table|tr|td|th|img|figure|figcaption|section|article)\b[^>]*>""",
+    RegexOption.IGNORE_CASE
+)
+private val anyHtmlTagRegex = Regex("""</?[a-zA-Z][^>]*>""")
+
+private fun containsHtml(text: String): Boolean = htmlDetectRegex.containsMatchIn(text)
+
+private fun decodeHtmlEntities(text: String): String {
+    var out = Regex("""&#[xX]([0-9a-fA-F]+);""").replace(text) { match ->
+        val cp = match.groupValues[1].toIntOrNull(16)
+        if (cp != null && Character.isValidCodePoint(cp)) String(Character.toChars(cp)) else match.value
+    }
+    out = Regex("""&#(\d+);""").replace(out) { match ->
+        val cp = match.groupValues[1].toIntOrNull()
+        if (cp != null && Character.isValidCodePoint(cp)) String(Character.toChars(cp)) else match.value
+    }
+    val named = mapOf(
+        "&amp;" to "&", "&lt;" to "<", "&gt;" to ">", "&quot;" to "\"", "&apos;" to "'",
+        "&nbsp;" to " ", "&mdash;" to "\u2014", "&ndash;" to "\u2013", "&hellip;" to "\u2026",
+        "&lsquo;" to "\u2018", "&rsquo;" to "\u2019", "&ldquo;" to "\u201C", "&rdquo;" to "\u201D",
+        "&copy;" to "\u00A9", "&reg;" to "\u00AE", "&trade;" to "\u2122"
+    )
+    named.forEach { (entity, char) -> out = out.replace(entity, char, ignoreCase = true) }
+    return out
+}
+
+/** Turns simple HTML from book descriptions into markdown so one renderer shows both. */
+private fun htmlToMarkdown(html: String): String {
+    val allOptions = setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+    var text = html.replace("\r\n", "\n").replace('\r', '\n')
+    text = Regex("""<!--.*?-->""", RegexOption.DOT_MATCHES_ALL).replace(text, "")
+    text = Regex(
+        """<a\s[^>]*?href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>(.*?)</a\s*>""",
+        allOptions
+    ).replace(text) { match ->
+        val url = (match.groups[1]?.value ?: match.groups[2]?.value ?: match.groups[3]?.value ?: "").trim()
+        val label = match.groups[4]?.value?.trim().orEmpty().ifBlank { url }
+        if (url.isBlank()) label else "[$label]($url)"
+    }
+    text = Regex("""<h([1-6])[^>]*>""", RegexOption.IGNORE_CASE).replace(text) { match ->
+        "\n\n" + "#".repeat(match.groupValues[1].toInt()) + " "
+    }
+    text = Regex("""</h[1-6]\s*>""", RegexOption.IGNORE_CASE).replace(text, "\n\n")
+    text = Regex("""<ol[^>]*>(.*?)</ol\s*>""", allOptions).replace(text) { match ->
+        var index = 0
+        val body = Regex("""<li[^>]*>(.*?)(?:</li\s*>|(?=<li|$))""", allOptions).replace(match.groupValues[1]) { li ->
+            index++
+            "\n$index. " + li.groupValues[1].trim()
+        }
+        body + "\n"
+    }
+    text = Regex("""<li[^>]*>""", RegexOption.IGNORE_CASE).replace(text, "\n- ")
+    text = Regex("""</li\s*>""", RegexOption.IGNORE_CASE).replace(text, "\n")
+    text = Regex("""</?(ul|ol)[^>]*>""", RegexOption.IGNORE_CASE).replace(text, "\n")
+    text = Regex("""<blockquote[^>]*>""", RegexOption.IGNORE_CASE).replace(text, "\n\n> ")
+    text = Regex("""</blockquote\s*>""", RegexOption.IGNORE_CASE).replace(text, "\n\n")
+    text = Regex("""<br\s*/?>""", RegexOption.IGNORE_CASE).replace(text, "\n")
+    text = Regex("""<hr\s*/?>""", RegexOption.IGNORE_CASE).replace(text, "\n\n---\n\n")
+    text = Regex(
+        """</?(p|div|section|article|header|footer|figure|figcaption|table|tr|tbody|thead)\b[^>]*>""",
+        RegexOption.IGNORE_CASE
+    ).replace(text, "\n\n")
+    text = Regex("""<(strong|b)\b[^>]*>""", RegexOption.IGNORE_CASE).replace(text, "**")
+    text = Regex("""</(strong|b)\s*>""", RegexOption.IGNORE_CASE).replace(text, "**")
+    text = Regex("""<(em|i)\b[^>]*>""", RegexOption.IGNORE_CASE).replace(text, "*")
+    text = Regex("""</(em|i)\s*>""", RegexOption.IGNORE_CASE).replace(text, "*")
+    text = Regex("""<code\b[^>]*>""", RegexOption.IGNORE_CASE).replace(text, "`")
+    text = Regex("""</code\s*>""", RegexOption.IGNORE_CASE).replace(text, "`")
+    text = Regex("""</?(u|s|del|strike|sup|sub|span|small|big|font)\b[^>]*>""", RegexOption.IGNORE_CASE).replace(text, "")
+    text = Regex("""<(https?://[^>\s]+)>""").replace(text) { match ->
+        val url = match.groupValues[1]
+        "[$url]($url)"
+    }
+    text = anyHtmlTagRegex.replace(text, "")
+    text = decodeHtmlEntities(text)
+    text = text.lines().joinToString("\n") { it.trim() }
+    text = Regex("""\n{3,}""").replace(text, "\n\n")
+    return text.trim()
+}
+
 private fun parseMarkdownBlocks(text: String): List<MarkdownBlock> {
     val blocks = mutableListOf<MarkdownBlock>()
     val paragraph = StringBuilder()
@@ -53,7 +134,8 @@ private fun parseMarkdownBlocks(text: String): List<MarkdownBlock> {
         }
     }
 
-    text.replace("\r\n", "\n").replace('\r', '\n').lines().forEach { rawLine ->
+    val source = if (containsHtml(text)) htmlToMarkdown(text) else text
+    source.replace("\r\n", "\n").replace('\r', '\n').lines().forEach { rawLine ->
         val line = rawLine.trimEnd()
         val trimmed = line.trim()
         when {
@@ -132,7 +214,7 @@ private fun buildInline(
     }
 }
 
-/** Shows markdown text in full: headings, lists, quotes, bold, italic, code and links. */
+/** Shows markdown text in full: headings, lists, quotes, bold, italic, code and links. Also renders basic HTML tags found in book descriptions. */
 @Composable
 fun MarkdownText(
     text: String,
