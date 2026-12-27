@@ -18,7 +18,9 @@ data class UserPreferences(
     val remoteUser: String = "",
     val remotePass: String = "",
     val lastSyncTimestamp: Long = 0L,
-    val lastLibrarySync: Long = 0L
+    val lastLibrarySync: Long = 0L,
+    val lastAudioAttachmentId: Long = 0L,
+    val lastEpubAttachmentId: Long = 0L
 )
 
 class PreferencesRepository(private val context: Context) {
@@ -30,6 +32,8 @@ class PreferencesRepository(private val context: Context) {
         val REMOTE_PASS = stringPreferencesKey("remote_pass")
         val LAST_SYNC = longPreferencesKey("last_sync_timestamp")
         val LAST_LIBRARY_SYNC = longPreferencesKey("last_library_sync")
+        val LAST_AUDIO_ATTACHMENT = longPreferencesKey("last_audio_attachment_id")
+        val LAST_EPUB_ATTACHMENT = longPreferencesKey("last_epub_attachment_id")
     }
 
     val userPreferences: Flow<UserPreferences> = context.folioDataStore.data.map { prefs ->
@@ -40,7 +44,9 @@ class PreferencesRepository(private val context: Context) {
             remoteUser = prefs[Keys.REMOTE_USER] ?: "",
             remotePass = prefs[Keys.REMOTE_PASS] ?: "",
             lastSyncTimestamp = prefs[Keys.LAST_SYNC] ?: 0L,
-            lastLibrarySync = prefs[Keys.LAST_LIBRARY_SYNC] ?: 0L
+            lastLibrarySync = prefs[Keys.LAST_LIBRARY_SYNC] ?: 0L,
+            lastAudioAttachmentId = prefs[Keys.LAST_AUDIO_ATTACHMENT] ?: 0L,
+            lastEpubAttachmentId = prefs[Keys.LAST_EPUB_ATTACHMENT] ?: 0L
         )
     }
 
@@ -66,5 +72,13 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setLastLibrarySync(timestamp: Long) {
         context.folioDataStore.edit { it[Keys.LAST_LIBRARY_SYNC] = timestamp }
+    }
+
+    suspend fun setLastAudioAttachment(attachmentId: Long) {
+        context.folioDataStore.edit { it[Keys.LAST_AUDIO_ATTACHMENT] = attachmentId }
+    }
+
+    suspend fun setLastEpubAttachment(attachmentId: Long) {
+        context.folioDataStore.edit { it[Keys.LAST_EPUB_ATTACHMENT] = attachmentId }
     }
 }

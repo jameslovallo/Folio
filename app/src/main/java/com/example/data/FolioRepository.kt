@@ -129,6 +129,14 @@ class FolioRepository(
         attachmentDao.updateEpubPage(attachmentId, page)
     }
 
+    suspend fun setLastAudioAttachment(attachmentId: Long) {
+        preferencesRepository.setLastAudioAttachment(attachmentId)
+    }
+
+    suspend fun setLastEpubAttachment(attachmentId: Long) {
+        preferencesRepository.setLastEpubAttachment(attachmentId)
+    }
+
     // Library folder sync
     suspend fun setLocalSyncFolder(treeUri: String) {
         preferencesRepository.setLocalSyncFolder(treeUri)

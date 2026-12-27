@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -98,6 +99,9 @@ class FolioViewModel(
     private val _events = MutableSharedFlow<UiEvent>()
     val events = _events.asSharedFlow()
 
+    private val _restoreAttachment = MutableStateFlow<AttachmentEntity?>(null)
+    val restoreAttachment: StateFlow<AttachmentEntity?> = _restoreAttachment.asStateFlow()
+
     private var searchJob: Job? = null
     private var matchSearchJob: Job? = null
     private var coverEnrichJob: Job? = null
@@ -121,6 +125,24 @@ class FolioViewModel(
     val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
 
     init {
+        // Restore the last open ebook or audiobook when the app starts.
+        viewModelScope.launch {
+            val prefs = repository.userPreferences.first()
+            val attachments = repository.allAttachments.first()
+            val epub = prefs.lastEpubAttachmentId
+                .takeIf { it > 0L }
+                ?.let { id -> attachments.firstOrNull { it.id == id && it.isEpub } }
+            if (epub != null) {
+                _restoreAttachment.value = epub
+                return@launch
+            }
+            val audio = prefs.lastAudioAttachmentId
+                .takeIf { it > 0L }
+                ?.let { id -> attachments.firstOrNull { it.id == id && it.isAudio } }
+            if (audio != null) {
+                _restoreAttachment.value = audio
+            }
+        }
         viewModelScope.launch {
             repository.allBooks.collect { books ->
                 latestBooks = books
@@ -632,6 +654,22 @@ class FolioViewModel(
         viewModelScope.launch {
             repository.updateEpubPage(attachmentId, page)
         }
+    }
+
+    fun setLastAudioAttachment(attachmentId: Long) {
+        viewModelScope.launch {
+            repository.setLastAudioAttachment(attachmentId)
+        }
+    }
+
+    fun setLastEpubAttachment(attachmentId: Long) {
+        viewModelScope.launch {
+            repository.setLastEpubAttachment(attachmentId)
+        }
+    }
+
+    fun consumeRestoreAttachment() {
+        _restoreAttachment.value = null
     }
 
     // Library folder sync

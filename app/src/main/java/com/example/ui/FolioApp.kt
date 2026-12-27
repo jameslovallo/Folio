@@ -86,6 +86,7 @@ fun FolioApp(viewModel: FolioViewModel) {
     val isLoadingDescription by viewModel.isLoadingDescription.collectAsStateWithLifecycle()
     val lastImportResult by viewModel.lastImportResult.collectAsStateWithLifecycle()
     val matchSearchState by viewModel.matchSearchState.collectAsStateWithLifecycle()
+    val restoreAttachment by viewModel.restoreAttachment.collectAsStateWithLifecycle()
 
     var showAccount by rememberSaveable { mutableStateOf(false) }
     var isSearchActive by rememberSaveable { mutableStateOf(false) }
@@ -139,6 +140,7 @@ fun FolioApp(viewModel: FolioViewModel) {
         var tick = 0
         var lastMediaId: Long? = null
         var lastDurationMs = 0L
+        var endCleared = false
         while (true) {
             val mediaId = controller.currentMediaItem?.mediaId?.toLongOrNull()
             val playing = controller.isPlaying
@@ -160,6 +162,16 @@ fun FolioApp(viewModel: FolioViewModel) {
                 }
             } else {
                 lastMediaId = null
+            }
+            val ended = controller.playbackState == androidx.media3.common.Player.STATE_ENDED
+            if (ended && lastMediaId != null) {
+                if (!endCleared) {
+                    viewModel.updateAudioProgress(lastMediaId!!, lastDurationMs, lastDurationMs)
+                    viewModel.setLastAudioAttachment(0L)
+                    endCleared = true
+                }
+            } else {
+                endCleared = false
             }
             tick++
             delay(500)
@@ -225,6 +237,7 @@ fun FolioApp(viewModel: FolioViewModel) {
         durationMs = startTrack.durationMs
         showFullPlayer = true
         setVolumeBoost(false)
+        viewModel.setLastAudioAttachment(attachment.id)
     }
 
     fun resumeAudioAttachment(bookId: Long): AttachmentEntity? {
@@ -275,9 +288,18 @@ fun FolioApp(viewModel: FolioViewModel) {
                     epubReaderTitle = title
                     epubReaderPages = pages
                     epubReaderAttachment = attachment
+                    viewModel.setLastEpubAttachment(attachment.id)
                 }
             }
         }
+    }
+
+    // Restore the last open ebook or audiobook after the app starts.
+    LaunchedEffect(restoreAttachment, mediaController) {
+        val attachment = restoreAttachment ?: return@LaunchedEffect
+        if (attachment.isAudio && mediaController == null) return@LaunchedEffect
+        viewModel.consumeRestoreAttachment()
+        openAttachment(attachment, resumeAudio = true)
     }
 
     // Zero-permission SAF launchers for StoryGraph CSV import & export
@@ -567,7 +589,10 @@ fun FolioApp(viewModel: FolioViewModel) {
                     pages = epubReaderPages,
                     initialPage = attachment.epubPage,
                     onPageChanged = { page -> viewModel.updateEpubPage(attachment.id, page) },
-                    onClose = { epubReaderAttachment = null }
+                    onClose = {
+                        viewModel.setLastEpubAttachment(0L)
+                        epubReaderAttachment = null
+                    }
                 )
             }
         }
