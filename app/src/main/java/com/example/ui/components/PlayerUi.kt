@@ -100,7 +100,7 @@ fun MiniPlayerBar(
                     title = coverTitle.ifBlank { title },
                     author = coverAuthor,
                     coverUrl = coverUrl,
-                    cornerRadius = 8.dp,
+                    cornerRadius = 6.dp,
                     // Same width as the play button, so the art is larger.
                     modifier = Modifier.width(48.dp)
                 )
