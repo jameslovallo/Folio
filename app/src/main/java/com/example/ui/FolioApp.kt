@@ -66,6 +66,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private const val META_COVER_TITLE = "folio_cover_title"
+private const val META_COVER_AUTHOR = "folio_cover_author"
+private const val META_COVER_URL = "folio_cover_url"
+
 @Composable
 fun FolioApp(viewModel: FolioViewModel) {
     val context = LocalContext.current
@@ -148,6 +152,19 @@ fun FolioApp(viewModel: FolioViewModel) {
             positionMs = pos
             durationMs = dur
             if (mediaId != null) {
+                // Read the book details from the player session so they survive
+                // activity or composable state changes while audio keeps playing.
+                val metadata = controller.currentMediaItem?.mediaMetadata
+                val metaTitle = metadata?.title?.toString().orEmpty()
+                if (metaTitle.isNotEmpty()) {
+                    currentAudioTitle = metaTitle
+                    currentAudioSubtitle = metadata?.artist?.toString().orEmpty()
+                    currentAudioCoverTitle = metadata?.extras?.getString(META_COVER_TITLE)
+                        ?.takeIf { it.isNotBlank() } ?: metaTitle
+                    currentAudioCoverAuthor = metadata?.extras?.getString(META_COVER_AUTHOR)
+                        .orEmpty()
+                    currentAudioCoverUrl = metadata?.extras?.getString(META_COVER_URL).orEmpty()
+                }
                 if (lastMediaId != null && lastMediaId != mediaId) {
                     // The previous track finished and the next one started.
                     viewModel.updateAudioProgress(lastMediaId, lastDurationMs, lastDurationMs)
@@ -210,6 +227,11 @@ fun FolioApp(viewModel: FolioViewModel) {
             val trackFile = viewModel.attachmentFile(track)
             // Lets a Cast device stream this file over the local network.
             LocalMediaServer.register(track.id, trackFile)
+            val extras = Bundle().apply {
+                putString(META_COVER_TITLE, title)
+                putString(META_COVER_AUTHOR, book?.primaryAuthor.orEmpty())
+                putString(META_COVER_URL, book?.effectiveCoverUrl.orEmpty())
+            }
             MediaItem.Builder()
                 .setMediaId(track.id.toString())
                 .setUri(Uri.fromFile(trackFile))
@@ -218,6 +240,7 @@ fun FolioApp(viewModel: FolioViewModel) {
                     MediaMetadata.Builder()
                         .setTitle(title)
                         .setArtist(subtitle)
+                        .setExtras(extras)
                         .build()
                 )
                 .build()
