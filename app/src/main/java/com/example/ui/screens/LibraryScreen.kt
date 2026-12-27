@@ -976,13 +976,14 @@ private fun ScrollingBookshelf(
     val surfaceLowest = MaterialTheme.colorScheme.surfaceContainerLowest
     val outlineSubtle = MaterialTheme.colorScheme.outlineVariant
     // In dark theme the plank sits one surface elevation step above its old
-    // tone: light enough to read, still close to the background.
+    // tone and is lit from above: brighter at the top, darker at the bottom.
     val darkShelf = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val shelfTopColor =
-        if (darkShelf) shelfTint.copy(alpha = 0.68f) else shelfTint.copy(alpha = 0.58f)
-    val shelfBottomColor = if (darkShelf) surfaceHighest else surfaceHigh
+        if (darkShelf) lerp(surfaceHighest, shelfTint, 0.22f) else shelfTint.copy(alpha = 0.58f)
+    val shelfBottomColor =
+        if (darkShelf) lerp(surfaceHigh, shelfTint, 0.12f) else surfaceHigh
     val shelfHighlightColor =
-        if (darkShelf) lerp(surfaceHighest, Color.White, 0.15f) else surfaceHighest.copy(alpha = 0.65f)
+        if (darkShelf) lerp(surfaceHighest, Color.White, 0.28f) else surfaceHighest.copy(alpha = 0.65f)
     val shelfEdgeColor = surfaceLowest.copy(alpha = 0.55f)
     val shelfShadowColor = outlineSubtle.copy(alpha = 0.28f)
     // One fixed shelf height for every shelf (2:3 book shape) so shelves
@@ -1083,15 +1084,19 @@ private fun ScrollingBookshelf(
 
             drawRoundRect(
                 color = shelfHighlightColor,
-                topLeft = Offset(1.dp.toPx(), plankHeight - 2.5.dp.toPx()),
+                topLeft = Offset(
+                    1.dp.toPx(),
+                    if (darkShelf) 0.8.dp.toPx() else plankHeight - 2.5.dp.toPx()
+                ),
                 size = Size((size.width - 2.dp.toPx()).coerceAtLeast(0f), 2.5.dp.toPx()),
                 cornerRadius = CornerRadius(radius, radius)
             )
 
+            val edgeY = if (darkShelf) plankHeight - 0.8.dp.toPx() else 0.8.dp.toPx()
             drawLine(
                 color = shelfEdgeColor,
-                start = Offset(radius, 0.8.dp.toPx()),
-                end = Offset(size.width - radius, 0.8.dp.toPx()),
+                start = Offset(radius, edgeY),
+                end = Offset(size.width - radius, edgeY),
                 strokeWidth = 1.dp.toPx()
             )
         }
