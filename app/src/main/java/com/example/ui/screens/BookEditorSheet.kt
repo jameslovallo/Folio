@@ -300,7 +300,6 @@ private fun BookDetailContent(
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier
                                             .clickable { onExploreSeries(effectiveSeries, effectiveSeriesId, book.primaryAuthor) }
-                                            .padding(horizontal = 2.dp, vertical = 2.dp)
                                             .testTag("detail_series_button")
                                     )
                                 }
@@ -351,7 +350,6 @@ private fun BookDetailContent(
                                 modifier = if (canSearchAuthor) {
                                     Modifier
                                         .clickable { onExploreAuthor(book.primaryAuthor) }
-                                        .padding(horizontal = 2.dp, vertical = 2.dp)
                                         .testTag("detail_author_button")
                                 } else {
                                     Modifier
@@ -377,7 +375,7 @@ private fun BookDetailContent(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp),
+                .padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.Top
         ) {

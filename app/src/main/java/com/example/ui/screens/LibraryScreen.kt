@@ -1052,13 +1052,14 @@ private fun ScrollingBookshelf(
                     Modifier
                         .fillMaxWidth()
                         .combinedClickable(onClick = {}, onLongClick = onSeriesLongClick)
-                        .padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 6.dp)
+                        .padding(start = 26.dp, end = 24.dp, top = 4.dp, bottom = 6.dp)
                         .testTag("series_shelf_label")
                 } else {
                     Modifier.padding(
-                        start = 24.dp,
+                        start = 26.dp,
                         end = 24.dp,
-                        top = 2.dp
+                        top = 4.dp,
+                        bottom = 6.dp
                     )
                 }
             )
