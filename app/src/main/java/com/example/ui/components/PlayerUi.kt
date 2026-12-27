@@ -260,7 +260,7 @@ fun FullPlayerOverlay(
                 author = coverAuthor,
                 coverUrl = coverUrl,
                 modifier = Modifier
-                    .heightIn(max = 300.dp)
+                    .heightIn(max = 360.dp)
                     .testTag("full_player_cover")
             )
             Spacer(Modifier.height(24.dp))

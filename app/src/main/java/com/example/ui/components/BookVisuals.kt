@@ -85,74 +85,34 @@ fun BookCoverArt(
     coverUrl: String,
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 14.dp,
-    onImageError: (() -> Unit)? = null
+    onImageError: (() -> Unit)? = null,
+    highResolution: Boolean = false
 ) {
     val shape = RoundedCornerShape(cornerRadius)
-    if (coverUrl.isNotBlank()) {
-        val context = LocalContext.current
-        val request = remember(coverUrl, context) {
-            ImageRequest.Builder(context)
-                .data(coverUrl)
-                .memoryCacheKey(coverUrl)
-                .diskCacheKey(coverUrl)
-                .memoryCachePolicy(CachePolicy.ENABLED)
-                .diskCachePolicy(CachePolicy.ENABLED)
-                .networkCachePolicy(CachePolicy.ENABLED)
-                .size(FolioImageLoader.COVER_TARGET_WIDTH_PX, FolioImageLoader.COVER_TARGET_HEIGHT_PX)
-                .precision(Precision.INEXACT)
-                .crossfade(false)
-                .build()
-        }
-        SubcomposeAsyncImage(
-            model = request,
-            contentDescription = "$title cover",
-            contentScale = ContentScale.Crop,
-            onError = if (onImageError != null) { _ -> onImageError() } else null,
-            modifier = modifier
-                .clip(shape)
-                .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), shape),
-            loading = {
-                GeneratedBookCover(title = title, author = author, modifier = Modifier.fillMaxSize())
-            },
-            error = {
-                GeneratedBookCover(title = title, author = author, modifier = Modifier.fillMaxSize())
-            }
-        )
-    } else {
-        GeneratedBookCover(
-            title = title,
-            author = author,
-            modifier = modifier.clip(shape)
-        )
-    }
-}
-
-/**
- * Large player cover. Keeps the cover image's own aspect ratio and shows the
- * generated cover while loading or when no cover URL exists.
- */
-@Composable
-fun PlayerBookCover(
-    title: String,
-    author: String,
-    coverUrl: String,
-    modifier: Modifier = Modifier,
-    cornerRadius: Dp = 16.dp,
-    onImageError: (() -> Unit)? = null
-) {
-    val shape = RoundedCornerShape(cornerRadius)
+    // Common book shape until the cover loads; then use its exact aspect ratio.
     var aspectRatio by remember(coverUrl) { mutableStateOf(2f / 3f) }
     if (coverUrl.isNotBlank()) {
         val context = LocalContext.current
-        val request = remember(coverUrl, context) {
+        val request = remember(coverUrl, context, highResolution) {
             ImageRequest.Builder(context)
                 .data(coverUrl)
-                .memoryCacheKey(coverUrl)
+                .memoryCacheKey(if (highResolution) "$coverUrl#player" else coverUrl)
                 .diskCacheKey(coverUrl)
                 .memoryCachePolicy(CachePolicy.ENABLED)
                 .diskCachePolicy(CachePolicy.ENABLED)
                 .networkCachePolicy(CachePolicy.ENABLED)
-                .size(FolioImageLoader.COVER_TARGET_WIDTH_PX, FolioImageLoader.COVER_TARGET_HEIGHT_PX)
+                .size(
+                    if (highResolution) {
+                        FolioImageLoader.PLAYER_COVER_TARGET_WIDTH_PX
+                    } else {
+                        FolioImageLoader.COVER_TARGET_WIDTH_PX
+                    },
+                    if (highResolution) {
+                        FolioImageLoader.PLAYER_COVER_TARGET_HEIGHT_PX
+                    } else {
+                        FolioImageLoader.COVER_TARGET_HEIGHT_PX
+                    }
+                )
                 .precision(Precision.INEXACT)
                 .crossfade(false)
                 .build()
@@ -166,7 +126,7 @@ fun PlayerBookCover(
                 if (intrinsic.width.isFinite() && intrinsic.height.isFinite() &&
                     intrinsic.width > 0f && intrinsic.height > 0f
                 ) {
-                    aspectRatio = (intrinsic.width / intrinsic.height).coerceIn(0.45f, 1.8f)
+                    aspectRatio = intrinsic.width / intrinsic.height
                 }
             },
             onError = if (onImageError != null) { _ -> onImageError() } else null,
@@ -191,6 +151,31 @@ fun PlayerBookCover(
                 .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), shape)
         )
     }
+}
+
+/**
+ * Player cover. Loads the larger image size and keeps the cover's own
+ * aspect ratio with no crop. Shows the generated cover while loading or
+ * when no cover URL exists.
+ */
+@Composable
+fun PlayerBookCover(
+    title: String,
+    author: String,
+    coverUrl: String,
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 16.dp,
+    onImageError: (() -> Unit)? = null
+) {
+    BookCoverArt(
+        title = title,
+        author = author,
+        coverUrl = coverUrl,
+        modifier = modifier,
+        cornerRadius = cornerRadius,
+        onImageError = onImageError,
+        highResolution = true
+    )
 }
 
 @Composable

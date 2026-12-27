@@ -184,7 +184,6 @@ fun LibraryScreen(
 
     BoxWithConstraints(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val coverWidth = if (maxWidth >= 600.dp) 120.dp else 104.dp
-        val coverHeight = coverWidth * 1.5f
 
         val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         LazyColumn(
@@ -540,7 +539,6 @@ fun LibraryScreen(
                         ScrollingBookshelf(
                             books = readingBooks,
                             coverWidth = coverWidth,
-                            coverHeight = coverHeight,
                             shelfTint = unifiedShelfTint,
                             title = null,
                             authorSummary = null,
@@ -570,7 +568,6 @@ fun LibraryScreen(
                         ScrollingBookshelf(
                             books = shelf.books,
                             coverWidth = coverWidth,
-                            coverHeight = coverHeight,
                             shelfTint = unifiedShelfTint,
                             title = shelf.title,
                             authorSummary = shelf.authorSummary,
@@ -600,7 +597,6 @@ fun LibraryScreen(
                         ScrollingBookshelf(
                             books = shelf.books,
                             coverWidth = coverWidth,
-                            coverHeight = coverHeight,
                             shelfTint = unifiedShelfTint,
                             title = shelf.title,
                             authorSummary = shelf.authorSummary,
@@ -886,7 +882,6 @@ private fun SectionHeading(
 private fun ScrollingBookshelf(
     books: List<BookEntity>,
     coverWidth: Dp,
-    coverHeight: Dp,
     shelfTint: Color,
     title: String?,
     authorSummary: String?,
@@ -919,9 +914,8 @@ private fun ScrollingBookshelf(
                     onClick = { onBookClick(book) },
                     onLongClick = { onBookLongClick(book) },
                     onCoverLoadFailed = { onCoverLoadFailed(book) },
-                    modifier = Modifier
-                        .width(coverWidth)
-                        .height(coverHeight)
+                    // Width is fixed; height follows the cover's real shape.
+                    modifier = Modifier.width(coverWidth)
                 )
             }
         }
@@ -1053,7 +1047,7 @@ private fun ShelfBookCell(
             coverUrl = book.effectiveCoverUrl,
             cornerRadius = 0.dp,
             onImageError = onCoverLoadFailed,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.fillMaxWidth()
         )
         if (showSeriesOrderBadge && book.seriesOrder != null) {
             SeriesBookmarkRibbon(

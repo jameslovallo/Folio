@@ -256,9 +256,7 @@ private fun BookDetailContent(
                 author = book.primaryAuthor,
                 coverUrl = book.effectiveCoverUrl,
                 cornerRadius = 16.dp,
-                modifier = Modifier
-                    .width(96.dp)
-                    .height(142.dp)
+                modifier = Modifier.width(96.dp)
             )
             Column(
                 modifier = Modifier.weight(1f),
@@ -753,9 +751,7 @@ private fun MatchCandidateRow(
                 author = candidate.authors,
                 coverUrl = candidate.coverUrl,
                 cornerRadius = 8.dp,
-                modifier = Modifier
-                    .width(46.dp)
-                    .height(68.dp)
+                modifier = Modifier.width(46.dp)
             )
             Column(
                 modifier = Modifier.weight(1f),

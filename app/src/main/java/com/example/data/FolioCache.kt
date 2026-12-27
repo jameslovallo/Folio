@@ -103,6 +103,8 @@ object FolioImageLoader {
     private const val MEMORY_CACHE_PERCENT = 0.30
     const val COVER_TARGET_WIDTH_PX = 360
     const val COVER_TARGET_HEIGHT_PX = 540
+    const val PLAYER_COVER_TARGET_WIDTH_PX = 720
+    const val PLAYER_COVER_TARGET_HEIGHT_PX = 1080
 
     @Volatile
     private var installed = false

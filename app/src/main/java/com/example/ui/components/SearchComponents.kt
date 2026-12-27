@@ -88,9 +88,7 @@ fun LocalSearchResultCard(
                 author = book.primaryAuthor,
                 coverUrl = book.effectiveCoverUrl,
                 cornerRadius = 12.dp,
-                modifier = Modifier
-                    .width(62.dp)
-                    .height(92.dp)
+                modifier = Modifier.width(62.dp)
             )
             Column(
                 modifier = Modifier.weight(1f),
@@ -191,9 +189,7 @@ fun OnlineSearchResultCard(
                 author = result.authors,
                 coverUrl = result.coverUrl,
                 cornerRadius = 12.dp,
-                modifier = Modifier
-                    .width(62.dp)
-                    .height(92.dp)
+                modifier = Modifier.width(62.dp)
             )
             Column(
                 modifier = Modifier.weight(1f),
@@ -311,9 +307,7 @@ fun SearchBookPreviewSheet(
                     author = book.authors,
                     coverUrl = book.largeCoverUrl,
                     cornerRadius = 16.dp,
-                    modifier = Modifier
-                        .width(104.dp)
-                        .height(154.dp)
+                    modifier = Modifier.width(104.dp)
                 )
                 Column(
                     modifier = Modifier.weight(1f),

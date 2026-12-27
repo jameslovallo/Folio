@@ -145,7 +145,7 @@ object CoverResolver {
         val olIsbnMatch = olIsbnDocs.firstOrNull { it.coverId != null } ?: olIsbnDocs.firstOrNull()
         if (olIsbnMatch != null) {
             if (coverUrl.isBlank() && olIsbnMatch.coverId != null) {
-                coverUrl = "https://covers.openlibrary.org/b/id/${olIsbnMatch.coverId}-M.jpg?default=false"
+                coverUrl = "https://covers.openlibrary.org/b/id/${olIsbnMatch.coverId}-L.jpg?default=false"
             }
             if (olKey.isBlank() && olIsbnMatch.key.isNotBlank()) olKey = olIsbnMatch.key
             if (firstYear == null && olIsbnMatch.firstPublishYear != null) firstYear = olIsbnMatch.firstPublishYear
@@ -180,7 +180,7 @@ object CoverResolver {
 
             if (chosen != null) {
                 if (coverUrl.isBlank() && chosen.coverId != null) {
-                    coverUrl = "https://covers.openlibrary.org/b/id/${chosen.coverId}-M.jpg?default=false"
+                    coverUrl = "https://covers.openlibrary.org/b/id/${chosen.coverId}-L.jpg?default=false"
                 }
                 if (olKey.isBlank() && chosen.key.isNotBlank()) olKey = chosen.key
                 if (firstYear == null && chosen.firstPublishYear != null) firstYear = chosen.firstPublishYear
@@ -236,7 +236,7 @@ object CoverResolver {
 
         // --- 5. Verified Open Library direct ISBN cover URL ---
         if (coverUrl.isBlank() && cleanIsbn != null) {
-            val directIsbnUrl = "https://covers.openlibrary.org/b/isbn/$cleanIsbn-M.jpg?default=false"
+            val directIsbnUrl = "https://covers.openlibrary.org/b/isbn/$cleanIsbn-L.jpg?default=false"
             if (verifyImageUrl(directIsbnUrl)) {
                 coverUrl = directIsbnUrl
             }
@@ -291,7 +291,7 @@ object CoverResolver {
         } else null
 
         val coverUrl = firstPositiveCoverId?.let {
-            "https://covers.openlibrary.org/b/id/$it-M.jpg?default=false"
+            "https://covers.openlibrary.org/b/id/$it-L.jpg?default=false"
         }.orEmpty()
         val pages = json.optInt("number_of_pages", 0)
         val publishYear = extractYear(json.optString("publish_date"))

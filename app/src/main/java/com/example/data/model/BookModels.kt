@@ -167,7 +167,7 @@ data class BookEntity(
             val cleanIsbn = isbnUid.cleanIsbnOrNull()
             return when {
                 coverUrl.isNotBlank() -> coverUrl
-                cleanIsbn != null -> "https://covers.openlibrary.org/b/isbn/$cleanIsbn-M.jpg?default=false"
+                cleanIsbn != null -> "https://covers.openlibrary.org/b/isbn/$cleanIsbn-L.jpg?default=false"
                 else -> ""
             }
         }
@@ -214,8 +214,8 @@ data class SearchBookResult(
             if (directCoverUrl.isNotBlank()) return directCoverUrl
             val cleanIsbn = isbn.trim().replace("-", "").replace(" ", "")
             return when {
-                coverId != null -> "https://covers.openlibrary.org/b/id/$coverId-M.jpg?default=false"
-                cleanIsbn.isNotBlank() -> "https://covers.openlibrary.org/b/isbn/$cleanIsbn-M.jpg?default=false"
+                coverId != null -> "https://covers.openlibrary.org/b/id/$coverId-L.jpg?default=false"
+                cleanIsbn.isNotBlank() -> "https://covers.openlibrary.org/b/isbn/$cleanIsbn-L.jpg?default=false"
                 else -> ""
             }
         }
