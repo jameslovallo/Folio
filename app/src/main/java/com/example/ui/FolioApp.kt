@@ -17,14 +17,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -52,6 +49,7 @@ import com.example.data.LibraryFiles
 import com.example.data.model.AttachmentEntity
 import com.example.data.model.AttachmentKinds
 import com.example.data.model.SearchFilter
+import com.example.playback.LocalMediaServer
 import com.example.playback.PlaybackService
 import com.example.ui.components.FullPlayerOverlay
 import com.example.ui.components.MiniPlayerBar
@@ -113,7 +111,6 @@ fun FolioApp(viewModel: FolioViewModel) {
     var durationMs by remember { mutableStateOf(0L) }
     var boostEnabled by remember { mutableStateOf(false) }
     var showFullPlayer by remember { mutableStateOf(false) }
-    var showCastDialog by remember { mutableStateOf(false) }
 
     DisposableEffect(Unit) {
         val future = MediaController.Builder(context, sessionToken).buildAsync()
@@ -192,9 +189,13 @@ fun FolioApp(viewModel: FolioViewModel) {
         val title = book?.title ?: attachment.displayName
         val subtitle = book?.authors?.takeIf { it.isNotBlank() } ?: book?.primaryAuthor.orEmpty()
         val items = tracks.map { track ->
+            val trackFile = viewModel.attachmentFile(track)
+            // Lets a Cast device stream this file over the local network.
+            LocalMediaServer.register(track.id, trackFile)
             MediaItem.Builder()
                 .setMediaId(track.id.toString())
-                .setUri(Uri.fromFile(viewModel.attachmentFile(track)))
+                .setUri(Uri.fromFile(trackFile))
+                .setMimeType(LibraryFiles.mimeForName(track.displayName, track.kind))
                 .setMediaMetadata(
                     MediaMetadata.Builder()
                         .setTitle(title)
@@ -533,7 +534,6 @@ fun FolioApp(viewModel: FolioViewModel) {
                 onSeekForward = { seekWithinBook(30_000L) },
                 onSeekTo = { target -> mediaController?.seekTo(target.coerceAtLeast(0L)) },
                 onToggleBoost = { setVolumeBoost(!boostEnabled) },
-                onCast = { showCastDialog = true },
                 onCollapse = {
                     val controller = mediaController
                     val id = nowPlayingAttachmentId
@@ -545,19 +545,6 @@ fun FolioApp(viewModel: FolioViewModel) {
                         )
                     }
                     showFullPlayer = false
-                }
-            )
-        }
-
-        if (showCastDialog) {
-            AlertDialog(
-                onDismissRequest = { showCastDialog = false },
-                title = { Text("Cast") },
-                text = {
-                    Text("Casting is not available yet. Audio plays on this device only.")
-                },
-                confirmButton = {
-                    TextButton(onClick = { showCastDialog = false }) { Text("OK") }
                 }
             )
         }

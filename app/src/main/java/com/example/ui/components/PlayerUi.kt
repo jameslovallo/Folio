@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -50,6 +49,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.media3.cast.MediaRouteButton
+import androidx.media3.common.util.UnstableApi
 import java.util.Locale
 
 fun formatPlayerTime(ms: Long): String {
@@ -190,6 +191,7 @@ private fun SkipButton(
     }
 }
 
+@OptIn(UnstableApi::class)
 @Composable
 fun FullPlayerOverlay(
     title: String,
@@ -206,7 +208,6 @@ fun FullPlayerOverlay(
     onSeekForward: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onToggleBoost: () -> Unit,
-    onCast: () -> Unit,
     onCollapse: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -359,18 +360,11 @@ fun FullPlayerOverlay(
                         modifier = Modifier.testTag("full_player_forward_30")
                     )
                 }
-                IconButton(
-                    onClick = onCast,
+                MediaRouteButton(
                     modifier = Modifier
                         .size(44.dp)
                         .testTag("full_player_cast")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Cast,
-                        contentDescription = "Cast",
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
+                )
             }
             Spacer(Modifier.height(24.dp))
         }
