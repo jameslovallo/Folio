@@ -30,7 +30,6 @@ import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FindReplace
-import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.PersonSearch
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
@@ -67,7 +66,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.AttachmentEntity
-import com.example.data.model.AttachmentKinds
 import com.example.data.model.BookEntity
 import com.example.data.model.ReadStatus
 import com.example.data.model.SearchBookResult
@@ -98,8 +96,7 @@ fun BookEditorSheet(
     onExploreAuthor: (String) -> Unit,
     onExploreSeries: (seriesName: String, seriesId: String, authorHint: String) -> Unit,
     onAddManualBook: (BookEntity) -> Unit,
-    onAttachFile: (BookEntity, String) -> Unit,
-    onAttachAudioFolder: (BookEntity) -> Unit,
+    onAttachFiles: (BookEntity) -> Unit,
     onRemoveAttachment: (AttachmentEntity) -> Unit,
     onOpenAttachment: (AttachmentEntity) -> Unit,
     onDelete: ((BookEntity) -> Unit)?
@@ -122,9 +119,7 @@ fun BookEditorSheet(
                 BookSheetMode.DETAIL -> BookDetailContent(
                     book = initialBook,
                     attachments = attachments,
-                    onAttachEpub = { onAttachFile(initialBook, AttachmentKinds.EPUB) },
-                    onAttachAudio = { onAttachFile(initialBook, AttachmentKinds.AUDIO) },
-                    onAttachAudioFolder = { onAttachAudioFolder(initialBook) },
+                    onAttachFiles = { onAttachFiles(initialBook) },
                     onRemoveAttachment = onRemoveAttachment,
                     onOpenAttachment = onOpenAttachment,
                     onDismiss = onDismiss,
@@ -180,9 +175,7 @@ fun BookEditorSheet(
 private fun BookDetailContent(
     book: BookEntity,
     attachments: List<AttachmentEntity>,
-    onAttachEpub: () -> Unit,
-    onAttachAudio: () -> Unit,
-    onAttachAudioFolder: () -> Unit,
+    onAttachFiles: () -> Unit,
     onRemoveAttachment: (AttachmentEntity) -> Unit,
     onOpenAttachment: (AttachmentEntity) -> Unit,
     onDismiss: () -> Unit,
@@ -417,10 +410,22 @@ private fun BookDetailContent(
             Text(text = "Book Files", style = MaterialTheme.typography.titleSmall)
             if (attachments.isEmpty()) {
                 Text(
-                    text = "Attach an EPUB or audiobook file. Files are stored by author, series, and title in your library folder.",
+                    text = "Attach EPUB or audiobook files. Files are stored by author, series, and title in your library folder.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                FilledTonalButton(
+                    onClick = onAttachFiles,
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("attach_files_button")
+                ) {
+                    Icon(Icons.Rounded.AttachFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Attach Files", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             } else {
                 attachments.forEach { attachment ->
                     Surface(
@@ -479,47 +484,6 @@ private fun BookDetailContent(
                         }
                     }
                 }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                FilledTonalButton(
-                    onClick = onAttachEpub,
-                    shape = CircleShape,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .testTag("attach_epub_button")
-                ) {
-                    Icon(Icons.Rounded.AttachFile, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Attach EPUB", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                OutlinedButton(
-                    onClick = onAttachAudio,
-                    shape = CircleShape,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .testTag("attach_audio_button")
-                ) {
-                    Icon(Icons.Rounded.Headphones, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Attach Audio", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-            OutlinedButton(
-                onClick = onAttachAudioFolder,
-                shape = CircleShape,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("attach_audio_folder_button")
-            ) {
-                Icon(Icons.Rounded.Folder, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Attach Audio Folder", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
 

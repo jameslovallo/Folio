@@ -611,25 +611,15 @@ class FolioViewModel(
     }
 
     // Attached files, reader & player progress
-    fun attachFile(book: BookEntity, kind: String, uri: Uri) {
+    fun attachFiles(book: BookEntity, uris: List<Uri>) {
         viewModelScope.launch {
-            val added = runCatching { repository.addAttachment(book, kind, uri) }.getOrNull()
-            val message = if (added != null) {
-                "Attached \"${added.displayName}\""
-            } else {
-                "Could not attach that file"
+            val added = uris.mapNotNull { uri ->
+                runCatching { repository.addAttachment(book, null, uri) }.getOrNull()
             }
-            _events.emit(UiEvent.Snackbar(message))
-        }
-    }
-
-    fun attachAudioFolder(book: BookEntity, treeUri: Uri) {
-        viewModelScope.launch {
-            val added = runCatching { repository.addAudioFolder(book, treeUri) }.getOrNull().orEmpty()
             val message = when {
-                added.isEmpty() -> "No audio files found in that folder"
+                added.isEmpty() -> "Could not attach those files"
                 added.size == 1 -> "Attached \"${added.first().displayName}\""
-                else -> "Attached ${added.size} audio files"
+                else -> "Attached ${added.size} files"
             }
             _events.emit(UiEvent.Snackbar(message))
         }

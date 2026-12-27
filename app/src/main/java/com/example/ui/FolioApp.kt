@@ -51,7 +51,6 @@ import androidx.media3.session.SessionToken
 import com.example.data.EpubParser
 import com.example.data.LibraryFiles
 import com.example.data.model.AttachmentEntity
-import com.example.data.model.AttachmentKinds
 import com.example.data.model.SearchFilter
 import com.example.playback.LocalMediaServer
 import com.example.playback.PlaybackService
@@ -365,27 +364,14 @@ fun FolioApp(viewModel: FolioViewModel) {
 
     // Attach book files (EPUB / audiobook) from device storage
     var pendingAttachBookId by remember { mutableStateOf<Long?>(null) }
-    var pendingAttachKind by remember { mutableStateOf(AttachmentKinds.EPUB) }
-    val attachFileLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
+    val attachFilesLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
         val bookId = pendingAttachBookId
         pendingAttachBookId = null
-        if (uri != null && bookId != null) {
+        if (uris.isNotEmpty() && bookId != null) {
             val book = libraryState.allBooks.find { it.id == bookId }
-            if (book != null) viewModel.attachFile(book, pendingAttachKind, uri)
-        }
-    }
-
-    var pendingAudioFolderBookId by remember { mutableStateOf<Long?>(null) }
-    val attachAudioFolderLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocumentTree()
-    ) { uri ->
-        val bookId = pendingAudioFolderBookId
-        pendingAudioFolderBookId = null
-        if (uri != null && bookId != null) {
-            val book = libraryState.allBooks.find { it.id == bookId }
-            if (book != null) viewModel.attachAudioFolder(book, uri)
+            if (book != null) viewModel.attachFiles(book, uris)
         }
     }
 
@@ -650,14 +636,9 @@ fun FolioApp(viewModel: FolioViewModel) {
                     editingBookId = null
                 }
             },
-            onAttachFile = { book, kind ->
-                pendingAttachKind = kind
+            onAttachFiles = { book ->
                 pendingAttachBookId = book.id
-                attachFileLauncher.launch(arrayOf("*/*"))
-            },
-            onAttachAudioFolder = { book ->
-                pendingAudioFolderBookId = book.id
-                attachAudioFolderLauncher.launch(null)
+                attachFilesLauncher.launch(arrayOf("*/*"))
             },
             onRemoveAttachment = { attachment -> viewModel.removeAttachment(attachment) },
             onOpenAttachment = { attachment -> openAttachment(attachment) },
