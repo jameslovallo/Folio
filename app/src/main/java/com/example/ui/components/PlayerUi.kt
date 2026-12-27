@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Pause
@@ -223,6 +226,12 @@ fun FullPlayerOverlay(
     val safeDuration = durationMs.coerceAtLeast(1L)
     var dragging by remember { mutableStateOf(false) }
     var dragValue by remember { mutableStateOf(0f) }
+    // Circle while paused, rounded square while playing.
+    val playCornerRadius by animateDpAsState(
+        targetValue = if (isPlaying) 20.dp else 34.dp,
+        animationSpec = spring(dampingRatio = 0.7f, stiffness = 400f),
+        label = "play_button_shape"
+    )
 
     Surface(
         modifier = modifier.fillMaxSize(),
@@ -350,7 +359,7 @@ fun FullPlayerOverlay(
                     )
                     FilledIconButton(
                         onClick = onTogglePlay,
-                        shape = CircleShape,
+                        shape = RoundedCornerShape(playCornerRadius),
                         modifier = Modifier
                             .size(68.dp)
                             .testTag("full_player_play")
