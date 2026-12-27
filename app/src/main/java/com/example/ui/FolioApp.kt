@@ -62,6 +62,8 @@ import com.example.ui.screens.BookEditorSheet
 import com.example.ui.screens.EpubReaderScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.StoryGraphSyncScreen
+import com.example.ui.screens.formatSeriesAuthors
+import com.example.ui.screens.groupBySeriesShelves
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -556,9 +558,25 @@ fun FolioApp(viewModel: FolioViewModel) {
 
                 // Bottom session bar for the current audiobook
                 if (nowPlayingAttachmentId != null && !showFullPlayer && epubReaderAttachment == null) {
+                    val miniSeriesLabel = remember(libraryState.allBooks, currentAudioBookId) {
+                        val book = libraryState.allBooks.firstOrNull { it.id == currentAudioBookId }
+                        if (book == null) {
+                            "" to ""
+                        } else {
+                            val shelf = groupBySeriesShelves(listOf(book), libraryState.allBooks)
+                                .firstOrNull { it.isSeries }
+                            if (shelf != null) {
+                                shelf.title to formatSeriesAuthors(listOf(book)).orEmpty()
+                            } else {
+                                "" to formatSeriesAuthors(listOf(book)).orEmpty()
+                            }
+                        }
+                    }
                     MiniPlayerBar(
                         title = currentAudioTitle,
                         subtitle = currentAudioSubtitle,
+                        seriesTitle = miniSeriesLabel.first,
+                        authorLabel = miniSeriesLabel.second,
                         coverTitle = currentAudioCoverTitle,
                         coverAuthor = currentAudioCoverAuthor,
                         coverUrl = currentAudioCoverUrl,

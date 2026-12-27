@@ -52,8 +52,11 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.media3.cast.MediaRouteButton
 import androidx.media3.common.util.UnstableApi
@@ -77,6 +80,8 @@ fun formatPlayerTime(ms: Long): String {
 fun MiniPlayerBar(
     title: String,
     subtitle: String,
+    seriesTitle: String = "",
+    authorLabel: String = "",
     coverTitle: String,
     coverAuthor: String,
     coverUrl: String,
@@ -119,22 +124,32 @@ fun MiniPlayerBar(
                         .weight(1f)
                         .padding(horizontal = 12.dp)
                 ) {
+                    // Same label format as the shelves: series · authors.
+                    val primaryLabel = seriesTitle.ifBlank { title }
+                    val metaLabel = authorLabel.ifBlank { subtitle }
+                    val primaryColor = if (seriesTitle.isNotBlank()) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    }
+                    val metaColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    val barLabel = buildAnnotatedString {
+                        withStyle(SpanStyle(color = primaryColor)) {
+                            append(primaryLabel)
+                        }
+                        if (metaLabel.isNotBlank()) {
+                            withStyle(SpanStyle(color = metaColor)) {
+                                if (primaryLabel.isNotBlank()) append(" \u2022 ")
+                                append(metaLabel)
+                            }
+                        }
+                    }
                     Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
+                        text = barLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (subtitle.isNotBlank()) {
-                        Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
                     // Progress indicator floats inside the text container, below the text.
                     LinearProgressIndicator(
                         progress = { progress.coerceIn(0f, 1f) },
