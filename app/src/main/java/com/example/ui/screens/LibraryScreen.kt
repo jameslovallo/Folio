@@ -961,10 +961,6 @@ private fun ScrollingBookshelf(
     plantIndex: Int = 0,
     modifier: Modifier = Modifier
 ) {
-    // One fixed shelf height for every shelf (2:3 book shape) so shelves
-    // never move while a row scrolls past covers with other aspect ratios.
-    val shelfBookHeight = coverWidth * 1.5f
-
     Column(modifier = modifier.fillMaxWidth()) {
         // Horizontal scrolling row of pure book covers extending to screen edges while keeping initial offset (16.dp + 10.dp)
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
@@ -980,9 +976,7 @@ private fun ScrollingBookshelf(
                 (maxWidth - booksWidth) >= (plantSize + plantGap + plantEndPadding)
 
             LazyRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(shelfBookHeight),
+                modifier = Modifier.fillMaxWidth(),
                 contentPadding = PaddingValues(horizontal = horizontalPadding),
                 horizontalArrangement = Arrangement.spacedBy(bookGap),
                 verticalAlignment = Alignment.Bottom
@@ -995,8 +989,6 @@ private fun ScrollingBookshelf(
                         onClick = { onBookClick(book) },
                         onLongClick = { onBookLongClick(book) },
                         onCoverLoadFailed = { onCoverLoadFailed(book) },
-                        // Width and slot height are fixed; the cover fits inside the slot.
-                        shelfHeight = shelfBookHeight,
                         modifier = Modifier.width(coverWidth)
                     )
                 }
@@ -1073,12 +1065,11 @@ private fun ShelfBookCell(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onCoverLoadFailed: () -> Unit,
-    shelfHeight: Dp,
     modifier: Modifier = Modifier
 ) {
     val coverShape = RoundedCornerShape(3.dp)
     Box(
-        modifier = modifier.height(shelfHeight),
+        modifier = modifier,
         contentAlignment = Alignment.BottomCenter
     ) {
         Box(

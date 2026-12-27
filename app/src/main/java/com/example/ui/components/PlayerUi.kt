@@ -102,7 +102,7 @@ fun MiniPlayerBar(
     // changes tone between the restored player and the mini player.
     val barColor = MaterialTheme.colorScheme.surfaceContainer
     val screenBackground = MaterialTheme.colorScheme.background
-    val scrimHeight = 104.dp
+    val scrimHeight = 148.dp
     val startPadding = 14.dp
     val endPadding = 8.dp
     val topPadding = 12.dp
@@ -112,14 +112,9 @@ fun MiniPlayerBar(
     val buttonSize = 48.dp
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-    // Fade shelves into the screen background with a long, smooth ramp so the
-    // transition feels gradual instead of cutting off near the bar.
+    // Fade shelves into the screen background with two stops only.
     val scrimBrush = Brush.verticalGradient(
         0f to Color.Transparent,
-        0.25f to screenBackground.copy(alpha = 0.12f),
-        0.5f to screenBackground.copy(alpha = 0.38f),
-        0.75f to screenBackground.copy(alpha = 0.72f),
-        0.9f to screenBackground.copy(alpha = 0.92f),
         1f to screenBackground
     )
     // Same label format as the shelves: series · authors.
@@ -205,7 +200,7 @@ fun MiniPlayerBar(
                 LinearProgressIndicator(
                     progress = { progress.coerceIn(0f, 1f) },
                     modifier = Modifier
-                        .padding(top = 8.dp)
+                        .padding(top = 8.dp, end = (startPadding - endPadding).coerceAtLeast(0.dp))
                         .fillMaxWidth()
                         .height(3.dp)
                         .clip(CircleShape),

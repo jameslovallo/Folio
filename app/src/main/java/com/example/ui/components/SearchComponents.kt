@@ -59,6 +59,11 @@ import com.example.data.model.SearchBookResult
 import java.net.URLEncoder
 
 private val SearchShelfCoverWidth = 84.dp
+private val SearchShelfTextBottomPadding = 10.dp
+private val SearchShelfCoverGap = 16.dp
+
+private fun seriesOrderLabel(order: Double): String =
+    if (order % 1.0 == 0.0) "#${order.toInt()}" else "#$order"
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -72,32 +77,23 @@ fun LocalSearchResultCard(
     val metaColor = MaterialTheme.colorScheme.onSurfaceVariant
     val primary = MaterialTheme.colorScheme.primary
     val author = book.authors.ifBlank { "Unknown Author" }
-    val orderText = book.seriesOrder?.let { n ->
-        if (n % 1.0 == 0.0) " · #${n.toInt()}" else " · #$n"
-    }.orEmpty()
+    val orderText = book.seriesOrder?.let { seriesOrderLabel(it) }.orEmpty()
     val labelText = buildAnnotatedString {
-        if (book.series.isNotBlank()) {
-            withStyle(SpanStyle(color = primary)) {
-                append(book.series)
-                if (orderText.isNotEmpty()) append(orderText)
-            }
-            withStyle(SpanStyle(color = metaColor)) {
-                append("  \u2022  ")
-            }
+        val hasSeries = book.series.isNotBlank()
+        val hasOrder = orderText.isNotEmpty()
+        val hasPages = book.pageCount > 0
+        if (hasSeries) {
+            withStyle(SpanStyle(color = primary)) { append(book.series) }
         }
-        withStyle(SpanStyle(color = metaColor)) {
-            append(author)
-            if (book.pageCount > 0) {
-                append("  \u2022  ")
-                append("${book.pageCount} pages")
-            }
+        if (hasOrder) {
+            if (hasSeries) withStyle(SpanStyle(color = metaColor)) { append("  •  ") }
+            withStyle(SpanStyle(color = metaColor)) { append(orderText) }
+        }
+        if (hasPages) {
+            if (hasSeries || hasOrder) withStyle(SpanStyle(color = metaColor)) { append("  •  ") }
+            withStyle(SpanStyle(color = metaColor)) { append("${book.pageCount} pages") }
         }
     }
-    val meta = listOfNotNull(
-        book.statusEnum.label,
-        book.firstPublishYear?.toString(),
-        book.isbnUid.takeIf { it.isNotBlank() }?.let { "ISBN $it" }
-    ).joinToString(" · ")
 
     Column(
         modifier = modifier
@@ -105,47 +101,50 @@ fun LocalSearchResultCard(
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .testTag("local_search_result_${book.id}")
     ) {
-        // Text block above the shelf: title above series • author • pages.
-        Column(
+        // Cover on the left, text beside it, bottom aligned with space above the shelf.
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 24.dp, end = 24.dp, bottom = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+                .padding(start = 26.dp, end = 24.dp),
+            verticalAlignment = Alignment.Bottom
         ) {
-            Text(
-                text = book.title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = labelText,
-                style = MaterialTheme.typography.labelLarge,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (meta.isNotEmpty()) {
-                Text(
-                    text = meta,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = metaColor.copy(alpha = 0.8f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-        Box(modifier = Modifier.fillMaxWidth()) {
             BookCoverArt(
                 title = book.title,
                 author = book.primaryAuthor,
                 coverUrl = book.effectiveCoverUrl,
                 cornerRadius = 3.dp,
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = 26.dp)
-                    .width(SearchShelfCoverWidth)
+                modifier = Modifier.width(SearchShelfCoverWidth)
             )
+            Spacer(Modifier.width(SearchShelfCoverGap))
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(bottom = SearchShelfTextBottomPadding),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = book.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (labelText.isNotEmpty()) {
+                    Text(
+                        text = labelText,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Text(
+                    text = author,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = metaColor,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
         ShelfPlank(shelfTint = shelfTint)
         Row(
@@ -175,38 +174,27 @@ fun OnlineSearchResultCard(
     val shelfTint = MaterialTheme.colorScheme.secondaryContainer
     val metaColor = MaterialTheme.colorScheme.onSurfaceVariant
     val primary = MaterialTheme.colorScheme.primary
-    val orderLabel = if (showSeriesOrder && result.seriesOrder != null) {
-        if (result.seriesOrder % 1.0 == 0.0) {
-            "Book #${result.seriesOrder.toInt()}"
-        } else {
-            "Book #${result.seriesOrder}"
-        }
+    val orderText = if (showSeriesOrder && result.seriesOrder != null) {
+        seriesOrderLabel(result.seriesOrder)
     } else {
-        null
+        ""
     }
     val labelText = buildAnnotatedString {
-        if (orderLabel != null) {
-            withStyle(SpanStyle(color = primary)) {
-                append(orderLabel)
-            }
-            if (result.authors.isNotBlank() || result.pageCount > 0) {
-                withStyle(SpanStyle(color = metaColor)) {
-                    append("  \u2022  ")
-                }
-            }
+        val hasSeries = result.series.isNotBlank()
+        val hasOrder = orderText.isNotEmpty()
+        val hasPages = result.pageCount > 0
+        if (hasSeries) {
+            withStyle(SpanStyle(color = primary)) { append(result.series) }
         }
-        withStyle(SpanStyle(color = metaColor)) {
-            if (result.authors.isNotBlank()) append(result.authors)
-            if (result.pageCount > 0) {
-                if (result.authors.isNotBlank()) append("  \u2022  ")
-                append("${result.pageCount} pages")
-            }
+        if (hasOrder) {
+            if (hasSeries) withStyle(SpanStyle(color = metaColor)) { append("  •  ") }
+            withStyle(SpanStyle(color = metaColor)) { append(orderText) }
+        }
+        if (hasPages) {
+            if (hasSeries || hasOrder) withStyle(SpanStyle(color = metaColor)) { append("  •  ") }
+            withStyle(SpanStyle(color = metaColor)) { append("${result.pageCount} pages") }
         }
     }
-    val meta = listOfNotNull(
-        result.firstPublishYear?.toString(),
-        result.isbn.takeIf { it.isNotBlank() }?.let { "ISBN $it" }
-    ).joinToString(" · ")
     val resultTag = result.key.substringAfterLast('/')
 
     Column(
@@ -215,49 +203,52 @@ fun OnlineSearchResultCard(
             .clickable(onClick = onClick)
             .testTag("search_result_$resultTag")
     ) {
-        // Text block above the shelf: title above series • author • pages.
-        Column(
+        // Cover on the left, text beside it, bottom aligned with space above the shelf.
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 24.dp, end = 24.dp, bottom = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+                .padding(start = 26.dp, end = 24.dp),
+            verticalAlignment = Alignment.Bottom
         ) {
-            Text(
-                text = result.title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (labelText.isNotEmpty()) {
-                Text(
-                    text = labelText,
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            if (meta.isNotEmpty()) {
-                Text(
-                    text = meta,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = metaColor.copy(alpha = 0.8f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-        Box(modifier = Modifier.fillMaxWidth()) {
             BookCoverArt(
                 title = result.title,
                 author = result.authors,
                 coverUrl = result.coverUrl,
                 cornerRadius = 3.dp,
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = 26.dp)
-                    .width(SearchShelfCoverWidth)
+                modifier = Modifier.width(SearchShelfCoverWidth)
             )
+            Spacer(Modifier.width(SearchShelfCoverGap))
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(bottom = SearchShelfTextBottomPadding),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = result.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (labelText.isNotEmpty()) {
+                    Text(
+                        text = labelText,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (result.authors.isNotBlank()) {
+                    Text(
+                        text = result.authors,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = metaColor,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
         ShelfPlank(shelfTint = shelfTint)
         Row(
@@ -295,31 +286,21 @@ fun SearchBookPreviewSheet(
     val metaColor = MaterialTheme.colorScheme.onSurfaceVariant
     val primary = MaterialTheme.colorScheme.primary
     val previewCoverWidth = 100.dp
-    val meta = listOfNotNull(
-        book.firstPublishYear?.let { "First published $it" },
-        book.isbn.takeIf { it.isNotBlank() }?.let { "ISBN $it" }
-    ).joinToString(" · ")
-    val previewOrderText = book.seriesOrder?.let { n ->
-        if (n % 1.0 == 0.0) " · #${n.toInt()}" else " · #$n"
-    }.orEmpty()
+    val orderText = book.seriesOrder?.let { seriesOrderLabel(it) }.orEmpty()
     val labelText = buildAnnotatedString {
-        if (book.series.isNotBlank()) {
-            withStyle(SpanStyle(color = primary)) {
-                append(book.series)
-                if (previewOrderText.isNotEmpty()) append(previewOrderText)
-            }
-            if (book.authors.isNotBlank() || book.pageCount > 0) {
-                withStyle(SpanStyle(color = metaColor)) {
-                    append("  \u2022  ")
-                }
-            }
+        val hasSeries = book.series.isNotBlank()
+        val hasOrder = orderText.isNotEmpty()
+        val hasPages = book.pageCount > 0
+        if (hasSeries) {
+            withStyle(SpanStyle(color = primary)) { append(book.series) }
         }
-        withStyle(SpanStyle(color = metaColor)) {
-            if (book.authors.isNotBlank()) append(book.authors)
-            if (book.pageCount > 0) {
-                if (book.authors.isNotBlank()) append("  \u2022  ")
-                append("${book.pageCount} pages")
-            }
+        if (hasOrder) {
+            if (hasSeries) withStyle(SpanStyle(color = metaColor)) { append("  •  ") }
+            withStyle(SpanStyle(color = metaColor)) { append(orderText) }
+        }
+        if (hasPages) {
+            if (hasSeries || hasOrder) withStyle(SpanStyle(color = metaColor)) { append("  •  ") }
+            withStyle(SpanStyle(color = metaColor)) { append("${book.pageCount} pages") }
         }
     }
 
@@ -336,49 +317,51 @@ fun SearchBookPreviewSheet(
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Text block above the shelf: title above series • author • pages.
-            Column(
+            // Cover on the left, text beside it, bottom aligned with space above the shelf.
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 24.dp, end = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                    .padding(start = 26.dp, end = 24.dp),
+                verticalAlignment = Alignment.Bottom
             ) {
-                Text(
-                    text = book.title,
-                    style = MaterialTheme.typography.headlineSmall,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (labelText.isNotEmpty()) {
-                    Text(
-                        text = labelText,
-                        style = MaterialTheme.typography.labelLarge,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                if (meta.isNotEmpty()) {
-                    Text(
-                        text = meta,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = metaColor,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            Box(modifier = Modifier.fillMaxWidth()) {
                 BookCoverArt(
                     title = book.title,
                     author = book.authors,
                     coverUrl = book.largeCoverUrl,
                     cornerRadius = 3.dp,
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(start = 26.dp)
-                        .width(previewCoverWidth)
+                    modifier = Modifier.width(previewCoverWidth)
                 )
+                Spacer(Modifier.width(SearchShelfCoverGap))
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(bottom = SearchShelfTextBottomPadding),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = book.title,
+                        style = MaterialTheme.typography.headlineSmall,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (labelText.isNotEmpty()) {
+                        Text(
+                            text = labelText,
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (book.authors.isNotBlank()) {
+                        Text(
+                            text = book.authors,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = metaColor,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
             ShelfPlank(shelfTint = shelfTint)
 

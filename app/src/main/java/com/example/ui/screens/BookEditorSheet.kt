@@ -237,16 +237,9 @@ private fun BookDetailContent(
     val shelfCoverWidth = 96.dp
     val authorLine = book.authors.ifBlank { book.primaryAuthor }
     val canSearchAuthor = book.primaryAuthor.isNotBlank() && book.primaryAuthor != "Unknown Author"
-    val seriesLabel = if (effectiveSeries.isNotBlank()) {
-        buildString {
-            append(effectiveSeries)
-            book.seriesOrder?.let { n ->
-                append(if (n % 1.0 == 0.0) " · #${n.toInt()}" else " · #$n")
-            }
-        }
-    } else {
-        ""
-    }
+    val orderText = book.seriesOrder?.let { n ->
+        if (n % 1.0 == 0.0) "#${n.toInt()}" else "#$n"
+    }.orEmpty()
 
     Column(
         modifier = Modifier
@@ -256,46 +249,93 @@ private fun BookDetailContent(
             .padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Header: text block above the shelf (title above series • author • pages).
+        // Header: cover on the left, text beside it, bottom aligned with space above the shelf.
         Box(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.fillMaxWidth()) {
-                Column(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 24.dp, end = 48.dp, top = 4.dp, bottom = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                        .padding(start = 26.dp, end = 24.dp),
+                    verticalAlignment = Alignment.Bottom
                 ) {
-                    Text(
-                        text = book.title,
-                        style = MaterialTheme.typography.headlineSmall,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis
+                    BookCoverArt(
+                        title = book.title,
+                        author = book.primaryAuthor,
+                        coverUrl = book.effectiveCoverUrl,
+                        cornerRadius = 3.dp,
+                        modifier = Modifier
+                            .width(shelfCoverWidth)
+                            .clip(RoundedCornerShape(3.dp))
+                            .clickable(onClick = onOpenFindMatch)
+                            .testTag("detail_cover_button")
                     )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(0.dp),
+                    Spacer(Modifier.width(16.dp))
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(bottom = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        if (effectiveSeries.isNotBlank()) {
-                            Text(
-                                text = seriesLabel,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .clickable { onExploreSeries(effectiveSeries, effectiveSeriesId, book.primaryAuthor) }
-                                    .padding(vertical = 2.dp)
-                                    .testTag("detail_series_button")
-                            )
-                            if (authorLine.isNotBlank() || book.pageCount > 0) {
-                                Text(
-                                    text = "  \u2022  ",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = metaColor
-                                )
+                        Text(
+                            text = book.title,
+                            style = MaterialTheme.typography.headlineSmall,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(end = 28.dp)
+                        )
+                        val hasSeries = effectiveSeries.isNotBlank()
+                        val hasOrder = orderText.isNotEmpty()
+                        val hasPages = book.pageCount > 0
+                        if (hasSeries || hasOrder || hasPages) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(0.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                if (hasSeries) {
+                                    Text(
+                                        text = effectiveSeries,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .clickable { onExploreSeries(effectiveSeries, effectiveSeriesId, book.primaryAuthor) }
+                                            .padding(vertical = 2.dp)
+                                            .testTag("detail_series_button")
+                                    )
+                                }
+                                if (hasOrder) {
+                                    if (hasSeries) {
+                                        Text(
+                                            text = "  •  ",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = metaColor
+                                        )
+                                    }
+                                    Text(
+                                        text = orderText,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = metaColor
+                                    )
+                                }
+                                if (hasPages) {
+                                    if (hasSeries || hasOrder) {
+                                        Text(
+                                            text = "  •  ",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = metaColor
+                                        )
+                                    }
+                                    Text(
+                                        text = "${book.pageCount} pages",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = metaColor
+                                    )
+                                }
                             }
-                        } else if (isResolvingSeries) {
+                        }
+                        if (!hasSeries && isResolvingSeries) {
                             LinearProgressIndicator(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -319,44 +359,8 @@ private fun BookDetailContent(
                                     Modifier
                                 }
                             )
-                            if (book.pageCount > 0) {
-                                Text(
-                                    text = "  \u2022  ",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = metaColor
-                                )
-                            }
-                        }
-                        if (book.pageCount > 0) {
-                            Text(
-                                text = "${book.pageCount} pages",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = metaColor
-                            )
                         }
                     }
-                    if (book.firstPublishYear != null) {
-                        Text(
-                            text = book.firstPublishYear.toString(),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = metaColor
-                        )
-                    }
-                }
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    BookCoverArt(
-                        title = book.title,
-                        author = book.primaryAuthor,
-                        coverUrl = book.effectiveCoverUrl,
-                        cornerRadius = 3.dp,
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(start = 26.dp)
-                            .width(shelfCoverWidth)
-                            .clip(RoundedCornerShape(3.dp))
-                            .clickable(onClick = onOpenFindMatch)
-                            .testTag("detail_cover_button")
-                    )
                 }
                 ShelfPlank(shelfTint = shelfTint)
             }

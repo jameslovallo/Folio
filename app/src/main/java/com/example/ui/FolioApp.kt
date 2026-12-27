@@ -556,8 +556,9 @@ fun FolioApp(viewModel: FolioViewModel) {
                     }
                 }
 
-                // Bottom session bar for the current audiobook
-                if (nowPlayingAttachmentId != null && !showFullPlayer && epubReaderAttachment == null) {
+                // Bottom session bar for the current audiobook. It belongs to the
+                // main library screen, so it must not show over other screens.
+                if (nowPlayingAttachmentId != null && !showFullPlayer && epubReaderAttachment == null && !showAccount && !isSearchActive) {
                     val miniSeriesLabel = remember(libraryState.allBooks, currentAudioBookId) {
                         val book = libraryState.allBooks.firstOrNull { it.id == currentAudioBookId }
                         if (book == null) {
