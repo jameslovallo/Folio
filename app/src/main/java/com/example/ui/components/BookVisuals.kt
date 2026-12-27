@@ -137,9 +137,10 @@ fun PlayerBookCover(
     author: String,
     coverUrl: String,
     modifier: Modifier = Modifier,
+    cornerRadius: Dp = 16.dp,
     onImageError: (() -> Unit)? = null
 ) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(cornerRadius)
     var aspectRatio by remember(coverUrl) { mutableStateOf(2f / 3f) }
     if (coverUrl.isNotBlank()) {
         val context = LocalContext.current

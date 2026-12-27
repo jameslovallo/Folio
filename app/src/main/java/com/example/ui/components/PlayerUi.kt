@@ -102,12 +102,12 @@ fun MiniPlayerBar(
                     .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                BookCoverArt(
+                PlayerBookCover(
                     title = coverTitle.ifBlank { title },
                     author = coverAuthor,
                     coverUrl = coverUrl,
                     cornerRadius = 8.dp,
-                    modifier = Modifier.size(48.dp)
+                    modifier = Modifier.height(48.dp)
                 )
                 Column(
                     modifier = Modifier
