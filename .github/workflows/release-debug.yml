@@ -9,6 +9,11 @@ on:
 permissions:
   contents: write
 
+# Run releases one at a time so two pushes cannot pick the same version number.
+concurrency:
+  group: build-and-release-main
+  cancel-in-progress: false
+
 jobs:
   build-and-release:
     runs-on: ubuntu-latest
