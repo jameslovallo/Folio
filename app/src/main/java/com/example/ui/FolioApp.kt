@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -115,6 +116,8 @@ fun FolioApp(viewModel: FolioViewModel) {
     var durationMs by remember { mutableStateOf(0L) }
     var boostEnabled by remember { mutableStateOf(false) }
     var showFullPlayer by remember { mutableStateOf(false) }
+    // The system back gesture closes the now playing screen before the app.
+    BackHandler(enabled = showFullPlayer) { showFullPlayer = false }
 
     DisposableEffect(Unit) {
         val future = MediaController.Builder(context, sessionToken).buildAsync()
