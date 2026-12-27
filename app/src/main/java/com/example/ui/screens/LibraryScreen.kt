@@ -975,15 +975,16 @@ private fun ScrollingBookshelf(
     val surfaceHighest = MaterialTheme.colorScheme.surfaceContainerHighest
     val surfaceLowest = MaterialTheme.colorScheme.surfaceContainerLowest
     val outlineSubtle = MaterialTheme.colorScheme.outlineVariant
-    // In dark theme the plank sits one surface elevation step above its old
-    // tone and is lit from above: brighter at the top, darker at the bottom.
+    // In dark theme the plank shares the series-order ribbon surface tone and
+    // is lit from above with a small top-to-bottom gradient and soft highlight.
     val darkShelf = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val ribbonSurface = MaterialTheme.colorScheme.primaryContainer
     val shelfTopColor =
-        if (darkShelf) lerp(surfaceHighest, shelfTint, 0.22f) else shelfTint.copy(alpha = 0.58f)
+        if (darkShelf) lerp(ribbonSurface, surfaceHighest, 0.22f) else shelfTint.copy(alpha = 0.58f)
     val shelfBottomColor =
-        if (darkShelf) lerp(surfaceHigh, shelfTint, 0.12f) else surfaceHigh
+        if (darkShelf) lerp(ribbonSurface, surfaceHigh, 0.18f) else surfaceHigh
     val shelfHighlightColor =
-        if (darkShelf) lerp(surfaceHighest, Color.White, 0.28f) else surfaceHighest.copy(alpha = 0.65f)
+        if (darkShelf) lerp(ribbonSurface, Color.White, 0.18f) else surfaceHighest.copy(alpha = 0.65f)
     val shelfEdgeColor = surfaceLowest.copy(alpha = 0.55f)
     val shelfShadowColor = outlineSubtle.copy(alpha = 0.28f)
     // One fixed shelf height for every shelf (2:3 book shape) so shelves
@@ -1051,21 +1052,22 @@ private fun ScrollingBookshelf(
             val plankHeight = 9.dp.toPx()
             val radius = 5.dp.toPx()
 
-            drawRoundRect(
+            // Soft shadow sits strictly below the plank so it never overlaps
+            // the shelf bottom.
+            drawRect(
                 brush = Brush.verticalGradient(
                     colors = listOf(
                         shelfShadowColor,
                         Color.Transparent
                     ),
-                    startY = plankHeight - 1.dp.toPx(),
+                    startY = plankHeight,
                     endY = size.height
                 ),
-                topLeft = Offset(8.dp.toPx(), plankHeight - 1.dp.toPx()),
+                topLeft = Offset(8.dp.toPx(), plankHeight),
                 size = Size(
                     (size.width - 16.dp.toPx()).coerceAtLeast(0f),
-                    size.height - plankHeight + 1.dp.toPx()
-                ),
-                cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+                    (size.height - plankHeight).coerceAtLeast(0f)
+                )
             )
 
             drawRoundRect(
@@ -1092,13 +1094,15 @@ private fun ScrollingBookshelf(
                 cornerRadius = CornerRadius(radius, radius)
             )
 
-            val edgeY = if (darkShelf) plankHeight - 0.8.dp.toPx() else 0.8.dp.toPx()
-            drawLine(
-                color = shelfEdgeColor,
-                start = Offset(radius, edgeY),
-                end = Offset(size.width - radius, edgeY),
-                strokeWidth = 1.dp.toPx()
-            )
+            // The dark shelf has no bottom edge line so its base stays solid.
+            if (!darkShelf) {
+                drawLine(
+                    color = shelfEdgeColor,
+                    start = Offset(radius, 0.8.dp.toPx()),
+                    end = Offset(size.width - radius, 0.8.dp.toPx()),
+                    strokeWidth = 1.dp.toPx()
+                )
+            }
         }
 
         // Shelf text label BELOW the plank (never below individual books)
