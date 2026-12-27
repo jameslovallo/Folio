@@ -112,6 +112,8 @@ import com.example.ui.components.BookCoverArt
 import com.example.ui.components.LocalSearchResultCard
 import com.example.ui.components.OnlineSearchResultCard
 import com.example.ui.components.SearchBookPreviewSheet
+import com.example.ui.components.ShelfPlank
+import com.example.ui.components.shelfPlantDrawables
 import java.util.Locale
 
 internal data class ShelfGroup(
@@ -120,22 +122,6 @@ internal data class ShelfGroup(
     val authorSummary: String?,
     val isSeries: Boolean,
     val books: List<BookEntity>
-)
-
-// Fixed plant order: shelves cycle through this list from top to bottom.
-private val shelfPlantDrawables = listOf(
-    R.drawable.plant_echeveria,
-    R.drawable.plant_aloe,
-    R.drawable.plant_cactus,
-    R.drawable.plant_jade,
-    R.drawable.plant_pearls,
-    R.drawable.plant_haworthia,
-    R.drawable.plant_prickly_pear,
-    R.drawable.plant_burros_tail,
-    R.drawable.plant_panda,
-    R.drawable.plant_snake,
-    R.drawable.plant_paddle,
-    R.drawable.plant_moon_cactus
 )
 
 @Composable
@@ -414,7 +400,7 @@ fun LibraryScreen(
                                     focusManager.clearFocus()
                                     onBookLongClick(book)
                                 },
-                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
+                                modifier = Modifier.padding(vertical = 6.dp)
                             )
                         }
                     }
@@ -554,7 +540,7 @@ fun LibraryScreen(
                                             focusManager.clearFocus()
                                             previewBook = result
                                         },
-                                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
+                                        modifier = Modifier.padding(vertical = 6.dp)
                                     )
                                 }
                             }
@@ -975,22 +961,6 @@ private fun ScrollingBookshelf(
     plantIndex: Int = 0,
     modifier: Modifier = Modifier
 ) {
-    val surfaceHigh = MaterialTheme.colorScheme.surfaceContainerHigh
-    val surfaceHighest = MaterialTheme.colorScheme.surfaceContainerHighest
-    val surfaceLowest = MaterialTheme.colorScheme.surfaceContainerLowest
-    val outlineSubtle = MaterialTheme.colorScheme.outlineVariant
-    // In dark theme the plank shares the series-order ribbon surface tone and
-    // is lit from above with a small top-to-bottom gradient and soft highlight.
-    val darkShelf = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val ribbonSurface = MaterialTheme.colorScheme.primaryContainer
-    val shelfTopColor =
-        if (darkShelf) lerp(ribbonSurface, surfaceHighest, 0.22f) else shelfTint.copy(alpha = 0.58f)
-    val shelfBottomColor =
-        if (darkShelf) lerp(ribbonSurface, surfaceHigh, 0.18f) else surfaceHigh
-    val shelfHighlightColor =
-        if (darkShelf) lerp(ribbonSurface, Color.White, 0.18f) else surfaceHighest.copy(alpha = 0.65f)
-    val shelfEdgeColor = surfaceLowest.copy(alpha = 0.55f)
-    val shelfShadowColor = outlineSubtle.copy(alpha = 0.28f)
     // One fixed shelf height for every shelf (2:3 book shape) so shelves
     // never move while a row scrolls past covers with other aspect ratios.
     val shelfBookHeight = coverWidth * 1.5f
@@ -1046,90 +1016,7 @@ private fun ScrollingBookshelf(
             }
         }
 
-        // Subtle Monet-tinted bookshelf plank with beveled highlight and soft drop shadow
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .height(16.dp)
-        ) {
-            // Taller canvas draws the shadow past the 16dp layout slot without
-            // changing spacing.
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .requiredHeight(28.dp)
-                    .align(Alignment.TopStart)
-            ) {
-                val plankHeight = 9.dp.toPx()
-                val radius = 4.dp.toPx()
-                val highlightHeight = 2.5.dp.toPx()
-
-                // Soft shadow sits strictly below the plank and fades out below
-                // the shelf without taking layout space.
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            shelfShadowColor,
-                            Color.Transparent
-                        ),
-                        startY = plankHeight,
-                        endY = size.height
-                    ),
-                    topLeft = Offset(8.dp.toPx(), plankHeight),
-                    size = Size(
-                        (size.width - 16.dp.toPx()).coerceAtLeast(0f),
-                        (size.height - plankHeight).coerceAtLeast(0f)
-                    )
-                )
-
-                drawRoundRect(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            shelfTopColor,
-                            shelfBottomColor
-                        ),
-                        startY = 0f,
-                        endY = plankHeight
-                    ),
-                    topLeft = Offset(0f, 0f),
-                    size = Size(size.width, plankHeight),
-                    cornerRadius = CornerRadius(radius, radius)
-                )
-
-                // Highlight band clipped to the plank shape so its top corners
-                // follow the same radius.
-                val plankPath = Path().apply {
-                    addRoundRect(
-                        RoundRect(
-                            left = 0f,
-                            top = 0f,
-                            right = size.width,
-                            bottom = plankHeight,
-                            cornerRadius = CornerRadius(radius, radius)
-                        )
-                    )
-                }
-                clipPath(plankPath) {
-                    // Top band with rounded top corners and square bottom corners.
-                    drawRect(
-                        color = shelfHighlightColor,
-                        topLeft = Offset.Zero,
-                        size = Size(size.width, highlightHeight)
-                    )
-                }
-
-                // The dark shelf has no bottom edge line so its base stays solid.
-                if (!darkShelf) {
-                    drawLine(
-                        color = shelfEdgeColor,
-                        start = Offset(radius, 0.8.dp.toPx()),
-                        end = Offset(size.width - radius, 0.8.dp.toPx()),
-                        strokeWidth = 1.dp.toPx()
-                    )
-                }
-            }
-        }
+        ShelfPlank(shelfTint = shelfTint)
 
         // Shelf text label BELOW the plank (never below individual books)
         if (!title.isNullOrBlank()) {
