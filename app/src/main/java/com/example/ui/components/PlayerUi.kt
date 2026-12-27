@@ -37,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
@@ -122,6 +123,17 @@ fun MiniPlayerBar(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                    // Progress indicator floats inside the text container, below the text.
+                    LinearProgressIndicator(
+                        progress = { progress.coerceIn(0f, 1f) },
+                        modifier = Modifier
+                            .padding(top = 8.dp, end = 8.dp)
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .clip(CircleShape),
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.18f)
+                    )
                 }
                 IconButton(onClick = onTogglePlay, modifier = Modifier.testTag("mini_player_play")) {
                     Icon(
@@ -130,15 +142,6 @@ fun MiniPlayerBar(
                     )
                 }
             }
-            // Docked progress indicator along the bottom edge of the card.
-            LinearProgressIndicator(
-                progress = { progress.coerceIn(0f, 1f) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(3.dp),
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.18f)
-            )
         }
     }
 }
