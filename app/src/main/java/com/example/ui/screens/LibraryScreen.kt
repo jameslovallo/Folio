@@ -1163,12 +1163,6 @@ private fun ShelfBookCell(
     ) {
         Box(
             modifier = Modifier
-                .shadow(
-                    elevation = 4.dp,
-                    shape = coverShape,
-                    ambientColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.25f),
-                    spotColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.30f)
-                )
                 .clip(coverShape)
                 .combinedClickable(onClick = onClick, onLongClick = onLongClick)
                 .testTag("library_book_card_${book.id}")

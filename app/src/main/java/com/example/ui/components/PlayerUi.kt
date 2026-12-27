@@ -101,7 +101,8 @@ fun MiniPlayerBar(
     // Same explicit container color as the full player so the bar never
     // changes tone between the restored player and the mini player.
     val barColor = MaterialTheme.colorScheme.surfaceContainer
-    val scrimHeight = 76.dp
+    val screenBackground = MaterialTheme.colorScheme.background
+    val scrimHeight = 84.dp
     val shadowHeight = 20.dp
     val startPadding = 14.dp
     val endPadding = 8.dp
@@ -112,13 +113,13 @@ fun MiniPlayerBar(
     val buttonSize = 48.dp
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
+    // Fade shelves into the screen background, not the bar container, so the
+    // fade starts at the top edge without a visible band.
     val scrimBrush = Brush.verticalGradient(
-        colors = listOf(
-            Color.Transparent,
-            barColor.copy(alpha = 0.45f),
-            barColor.copy(alpha = 0.88f),
-            barColor
-        )
+        0f to Color.Transparent,
+        0.4f to screenBackground.copy(alpha = 0.4f),
+        0.75f to screenBackground.copy(alpha = 0.88f),
+        1f to screenBackground
     )
     val shadowBrush = Brush.verticalGradient(
         colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.20f))

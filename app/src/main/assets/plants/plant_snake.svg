@@ -1,11 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="240" height="240" role="img">
   <defs>
-  <radialGradient id="g1" cx="0.5" cy="0.5" r="0.5" fx="0.5" fy="0.42">
-    <stop offset="0.0" stop-color="#000000" stop-opacity="0.180"/>
-    <stop offset="0.55" stop-color="#000000" stop-opacity="0.122"/>
-    <stop offset="1.0" stop-color="#000000" stop-opacity="0.000"/>
-  </radialGradient>
   <linearGradient id="g2" x1="0.15" y1="0.05" x2="0.85" y2="0.95">
     <stop offset="0.0" stop-color="#A58169"/>
     <stop offset="1.0" stop-color="#C6AF9F"/>
@@ -155,7 +150,6 @@
     <stop offset="1.0" stop-color="#797FAF"/>
   </linearGradient>
   </defs>
-  <path d="M 26,119.8 a 34,4.2 0 1,0 68,0 a 34,4.2 0 1,0 -68,0 Z" fill="url(#g1)"/>
   <path d="M 31,93.3 L 89,93.3 Q 91,93.3 91,95.3 L 91,95.3 Q 91,97.3 89,97.3 L 31,97.3 Q 29,97.3 29,95.3 L 29,95.3 Q 29,93.3 31,93.3 Z" fill="url(#g2)"/>
   <path d="M 34,96.5 a 26,3.2 0 1,0 52,0 a 26,3.2 0 1,0 -52,0 Z" fill="url(#g3)"/>
   <path d="M 60,101 C 49.94,92.66 42.59,75.29 42.77,58.35 C 54.66,70.41 61.44,88.01 60,101 Z" fill="url(#g4)"/>

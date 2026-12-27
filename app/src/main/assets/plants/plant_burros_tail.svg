@@ -1,11 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="240" height="240" role="img">
   <defs>
-  <radialGradient id="g1" cx="0.5" cy="0.5" r="0.5" fx="0.5" fy="0.42">
-    <stop offset="0.0" stop-color="#000000" stop-opacity="0.180"/>
-    <stop offset="0.55" stop-color="#000000" stop-opacity="0.122"/>
-    <stop offset="1.0" stop-color="#000000" stop-opacity="0.000"/>
-  </radialGradient>
   <linearGradient id="g2" x1="0.15" y1="0.05" x2="0.85" y2="0.95">
     <stop offset="0.0" stop-color="#A58169"/>
     <stop offset="1.0" stop-color="#C6AF9F"/>
@@ -320,7 +315,6 @@
     <stop offset="1.0" stop-color="#A1A970"/>
   </linearGradient>
   </defs>
-  <path d="M 26,119.8 a 34,4.2 0 1,0 68,0 a 34,4.2 0 1,0 -68,0 Z" fill="url(#g1)"/>
   <path d="M 31,93.3 L 89,93.3 Q 91,93.3 91,95.3 L 91,95.3 Q 91,97.3 89,97.3 L 31,97.3 Q 29,97.3 29,95.3 L 29,95.3 Q 29,93.3 31,93.3 Z" fill="url(#g2)"/>
   <path d="M 34,96.5 a 26,3.2 0 1,0 52,0 a 26,3.2 0 1,0 -52,0 Z" fill="url(#g3)"/>
   <path d="M 49.78,94.88 C 50.73,97.23 50.26,99.64 48.72,100.27 C 47.19,100.89 45.17,99.48 44.22,97.12 C 43.27,94.77 43.74,92.36 45.28,91.73 C 46.81,91.11 48.83,92.52 49.78,94.88 Z" fill="url(#g4)"/>
