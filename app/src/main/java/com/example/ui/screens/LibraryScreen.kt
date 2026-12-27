@@ -975,19 +975,16 @@ private fun ScrollingBookshelf(
     val surfaceHighest = MaterialTheme.colorScheme.surfaceContainerHighest
     val surfaceLowest = MaterialTheme.colorScheme.surfaceContainerLowest
     val outlineSubtle = MaterialTheme.colorScheme.outlineVariant
-    // In dark theme the plank is lifted toward white so it does not get lost
-    // under the bright covers and plants.
+    // In dark theme the plank sits one surface elevation step above its old
+    // tone: light enough to read, still close to the background.
     val darkShelf = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val shelfTopColor =
-        if (darkShelf) lerp(shelfTint, Color.White, 0.45f) else shelfTint.copy(alpha = 0.58f)
-    val shelfBottomColor =
-        if (darkShelf) lerp(surfaceHigh, Color.White, 0.45f) else surfaceHigh
+        if (darkShelf) shelfTint.copy(alpha = 0.68f) else shelfTint.copy(alpha = 0.58f)
+    val shelfBottomColor = if (darkShelf) surfaceHighest else surfaceHigh
     val shelfHighlightColor =
-        if (darkShelf) lerp(surfaceHighest, Color.White, 0.62f) else surfaceHighest.copy(alpha = 0.65f)
-    val shelfEdgeColor =
-        if (darkShelf) Color.Black.copy(alpha = 0.30f) else surfaceLowest.copy(alpha = 0.55f)
-    val shelfShadowColor =
-        if (darkShelf) Color.Black.copy(alpha = 0.45f) else outlineSubtle.copy(alpha = 0.28f)
+        if (darkShelf) lerp(surfaceHighest, Color.White, 0.15f) else surfaceHighest.copy(alpha = 0.65f)
+    val shelfEdgeColor = surfaceLowest.copy(alpha = 0.55f)
+    val shelfShadowColor = outlineSubtle.copy(alpha = 0.28f)
     // One fixed shelf height for every shelf (2:3 book shape) so shelves
     // never move while a row scrolls past covers with other aspect ratios.
     val shelfBookHeight = coverWidth * 1.5f
