@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -77,9 +78,12 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
@@ -1043,65 +1047,87 @@ private fun ScrollingBookshelf(
         }
 
         // Subtle Monet-tinted bookshelf plank with beveled highlight and soft drop shadow
-        Canvas(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
                 .height(16.dp)
         ) {
-            val plankHeight = 9.dp.toPx()
-            val radius = 5.dp.toPx()
+            // Taller canvas draws the shadow past the 16dp layout slot without
+            // changing spacing.
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .requiredHeight(28.dp)
+                    .align(Alignment.TopStart)
+            ) {
+                val plankHeight = 9.dp.toPx()
+                val radius = 4.dp.toPx()
+                val highlightHeight = 2.5.dp.toPx()
 
-            // Soft shadow sits strictly below the plank so it never overlaps
-            // the shelf bottom.
-            drawRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        shelfShadowColor,
-                        Color.Transparent
+                // Soft shadow sits strictly below the plank and fades out below
+                // the shelf without taking layout space.
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            shelfShadowColor,
+                            Color.Transparent
+                        ),
+                        startY = plankHeight,
+                        endY = size.height
                     ),
-                    startY = plankHeight,
-                    endY = size.height
-                ),
-                topLeft = Offset(8.dp.toPx(), plankHeight),
-                size = Size(
-                    (size.width - 16.dp.toPx()).coerceAtLeast(0f),
-                    (size.height - plankHeight).coerceAtLeast(0f)
+                    topLeft = Offset(8.dp.toPx(), plankHeight),
+                    size = Size(
+                        (size.width - 16.dp.toPx()).coerceAtLeast(0f),
+                        (size.height - plankHeight).coerceAtLeast(0f)
+                    )
                 )
-            )
 
-            drawRoundRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        shelfTopColor,
-                        shelfBottomColor
+                drawRoundRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            shelfTopColor,
+                            shelfBottomColor
+                        ),
+                        startY = 0f,
+                        endY = plankHeight
                     ),
-                    startY = 0f,
-                    endY = plankHeight
-                ),
-                topLeft = Offset(0f, 0f),
-                size = Size(size.width, plankHeight),
-                cornerRadius = CornerRadius(radius, radius)
-            )
-
-            drawRoundRect(
-                color = shelfHighlightColor,
-                topLeft = Offset(
-                    1.dp.toPx(),
-                    if (darkShelf) 0.8.dp.toPx() else plankHeight - 2.5.dp.toPx()
-                ),
-                size = Size((size.width - 2.dp.toPx()).coerceAtLeast(0f), 2.5.dp.toPx()),
-                cornerRadius = CornerRadius(radius, radius)
-            )
-
-            // The dark shelf has no bottom edge line so its base stays solid.
-            if (!darkShelf) {
-                drawLine(
-                    color = shelfEdgeColor,
-                    start = Offset(radius, 0.8.dp.toPx()),
-                    end = Offset(size.width - radius, 0.8.dp.toPx()),
-                    strokeWidth = 1.dp.toPx()
+                    topLeft = Offset(0f, 0f),
+                    size = Size(size.width, plankHeight),
+                    cornerRadius = CornerRadius(radius, radius)
                 )
+
+                // Highlight band clipped to the plank shape so its top corners
+                // follow the same radius.
+                val plankPath = Path().apply {
+                    addRoundRect(
+                        RoundRect(
+                            left = 0f,
+                            top = 0f,
+                            right = size.width,
+                            bottom = plankHeight,
+                            cornerRadius = CornerRadius(radius, radius)
+                        )
+                    )
+                }
+                clipPath(plankPath) {
+                    // Top band with rounded top corners and square bottom corners.
+                    drawRect(
+                        color = shelfHighlightColor,
+                        topLeft = Offset.Zero,
+                        size = Size(size.width, highlightHeight)
+                    )
+                }
+
+                // The dark shelf has no bottom edge line so its base stays solid.
+                if (!darkShelf) {
+                    drawLine(
+                        color = shelfEdgeColor,
+                        start = Offset(radius, 0.8.dp.toPx()),
+                        end = Offset(size.width - radius, 0.8.dp.toPx()),
+                        strokeWidth = 1.dp.toPx()
+                    )
+                }
             }
         }
 
