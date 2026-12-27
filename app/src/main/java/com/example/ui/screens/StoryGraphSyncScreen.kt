@@ -27,7 +27,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.ContentPaste
@@ -88,13 +87,10 @@ fun StoryGraphSyncScreen(
     onExportCsvFile: () -> Unit,
     onShareCsv: () -> Unit,
     onDismissImportResult: () -> Unit,
-    syncMode: String,
     localTreeUri: String,
-    remoteUrl: String,
     lastLibrarySync: Long,
     isSyncing: Boolean,
     onPickLocalFolder: () -> Unit,
-    onSaveRemote: (url: String, user: String, pass: String) -> Unit,
     onPushLibrary: () -> Unit,
     onPullLibrary: () -> Unit,
     onClearLibrary: () -> Unit,
@@ -105,10 +101,6 @@ fun StoryGraphSyncScreen(
     BackHandler(onBack = onClose)
     var showPasteDialog by remember { mutableStateOf(false) }
     var showClearDialog by remember { mutableStateOf(false) }
-    var showRemoteDialog by remember { mutableStateOf(false) }
-    var remoteUrlInput by remember(remoteUrl) { mutableStateOf(remoteUrl) }
-    var remoteUserInput by remember { mutableStateOf("") }
-    var remotePassInput by remember { mutableStateOf("") }
     var pastedCsv by remember { mutableStateOf("") }
 
     val previewPainter = if (LocalInspectionMode.current) {
@@ -360,7 +352,7 @@ fun StoryGraphSyncScreen(
                 }
             }
 
-            // Library folder sync (local folder or WebDAV remote folder)
+            // Library folder sync (local folder)
             item(key = "library_sync_card") {
                 Card(
                     shape = RoundedCornerShape(26.dp),
@@ -379,11 +371,7 @@ fun StoryGraphSyncScreen(
                             )
                             Text("Library Sync", style = MaterialTheme.typography.headlineSmall)
                         }
-                        val targetLabel = when (syncMode) {
-                            "local" -> if (localTreeUri.isNotBlank()) "Local folder selected" else "No local folder selected"
-                            "remote" -> if (remoteUrl.isNotBlank()) "Remote: $remoteUrl" else "No remote folder configured"
-                            else -> "No sync folder configured"
-                        }
+                        val targetLabel = if (localTreeUri.isNotBlank()) "Local folder selected" else "No local folder selected"
                         Text(
                             text = "$targetLabel. Books are saved as folio-library.json, and attached files are stored in Author/Series/Title folders.",
                             style = MaterialTheme.typography.bodySmall,
@@ -402,34 +390,21 @@ fun StoryGraphSyncScreen(
                         if (isSyncing) {
                             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                            OutlinedButton(
-                                onClick = onPickLocalFolder,
-                                shape = CircleShape,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("sync_pick_local_folder")
-                            ) {
-                                Icon(Icons.Rounded.Folder, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Local folder", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                            }
-                            OutlinedButton(
-                                onClick = { showRemoteDialog = true },
-                                shape = CircleShape,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("sync_configure_remote")
-                            ) {
-                                Icon(Icons.Rounded.Cloud, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Remote folder", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                            }
+                        OutlinedButton(
+                            onClick = onPickLocalFolder,
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("sync_pick_local_folder")
+                        ) {
+                            Icon(Icons.Rounded.Folder, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Local folder", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                             Button(
                                 onClick = onPushLibrary,
-                                enabled = syncMode != "none" && !isSyncing,
+                                enabled = localTreeUri.isNotBlank() && !isSyncing,
                                 shape = CircleShape,
                                 modifier = Modifier
                                     .weight(1f)
@@ -441,7 +416,7 @@ fun StoryGraphSyncScreen(
                             }
                             FilledTonalButton(
                                 onClick = onPullLibrary,
-                                enabled = syncMode != "none" && !isSyncing,
+                                enabled = localTreeUri.isNotBlank() && !isSyncing,
                                 shape = CircleShape,
                                 modifier = Modifier
                                     .weight(1f)
@@ -492,78 +467,6 @@ fun StoryGraphSyncScreen(
                 }
             }
         }
-    }
-
-    if (showRemoteDialog) {
-        AlertDialog(
-            onDismissRequest = { showRemoteDialog = false },
-            title = { Text("Remote folder (WebDAV)") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "Enter a WebDAV folder URL. Files upload to this folder over HTTPS with basic auth.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    OutlinedTextField(
-                        value = remoteUrlInput,
-                        onValueChange = { remoteUrlInput = it },
-                        label = { Text("Folder URL") },
-                        placeholder = { Text("https://example.com/dav/folio") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("remote_url_input")
-                    )
-                    OutlinedTextField(
-                        value = remoteUserInput,
-                        onValueChange = { remoteUserInput = it },
-                        label = { Text("Username") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = remotePassInput,
-                        onValueChange = { remotePassInput = it },
-                        label = { Text("Password") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onSaveRemote(remoteUrlInput.trim(), remoteUserInput, remotePassInput)
-                        showRemoteDialog = false
-                    },
-                    enabled = remoteUrlInput.isNotBlank()
-                ) {
-                    Text("Save")
-                }
-            },
-            dismissButton = {
-                Row {
-                    TextButton(
-                        onClick = {
-                            remoteUrlInput = ""
-                            remoteUserInput = ""
-                            remotePassInput = ""
-                            onSaveRemote("", "", "")
-                            showRemoteDialog = false
-                        }
-                    ) {
-                        Text("Clear")
-                    }
-                    TextButton(onClick = { showRemoteDialog = false }) {
-                        Text("Cancel")
-                    }
-                }
-            }
-        )
     }
 
     if (showPasteDialog) {

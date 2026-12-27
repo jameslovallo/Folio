@@ -142,10 +142,6 @@ class FolioRepository(
         preferencesRepository.setLocalSyncFolder(treeUri)
     }
 
-    suspend fun setRemoteSync(url: String, user: String, pass: String) {
-        preferencesRepository.setRemoteSync(url, user, pass)
-    }
-
     suspend fun pushLibraryToFolder(): LibrarySyncManager.SyncResult {
         val prefs = preferencesRepository.userPreferences.first()
         val result = syncManager.push(prefs)

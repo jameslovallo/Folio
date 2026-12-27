@@ -11,7 +11,7 @@ import java.io.File
 /**
  * Attached book files live in app storage under:
  *   library/<Author>/<Series|Standalone>/<Title>/<file>
- * The same tree is uploaded to a sync folder (local SAF folder or WebDAV).
+ * The same tree is uploaded to a local SAF sync folder.
  */
 object LibraryFiles {
     fun root(context: Context): File = File(context.filesDir, "library").apply { mkdirs() }

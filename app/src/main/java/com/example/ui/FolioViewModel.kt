@@ -680,13 +680,6 @@ class FolioViewModel(
         }
     }
 
-    fun setRemoteSync(url: String, user: String, pass: String) {
-        viewModelScope.launch {
-            repository.setRemoteSync(url, user, pass)
-            _events.emit(UiEvent.Snackbar(if (url.isBlank()) "Remote folder cleared" else "Remote folder saved"))
-        }
-    }
-
     fun pushLibrary() {
         viewModelScope.launch {
             _isSyncing.value = true
