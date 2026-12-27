@@ -78,21 +78,12 @@ fun LocalSearchResultCard(
     val primary = MaterialTheme.colorScheme.primary
     val author = book.authors.ifBlank { "Unknown Author" }
     val orderText = book.seriesOrder?.let { seriesOrderLabel(it) }.orEmpty()
-    val labelText = buildAnnotatedString {
-        val hasSeries = book.series.isNotBlank()
+    val countsText = buildAnnotatedString {
         val hasOrder = orderText.isNotEmpty()
         val hasPages = book.pageCount > 0
-        if (hasSeries) {
-            withStyle(SpanStyle(color = primary)) { append(book.series) }
-        }
-        if (hasOrder) {
-            if (hasSeries) withStyle(SpanStyle(color = metaColor)) { append("  •  ") }
-            withStyle(SpanStyle(color = metaColor)) { append(orderText) }
-        }
-        if (hasPages) {
-            if (hasSeries || hasOrder) withStyle(SpanStyle(color = metaColor)) { append("  •  ") }
-            withStyle(SpanStyle(color = metaColor)) { append("${book.pageCount} pages") }
-        }
+        if (hasOrder) append(orderText)
+        if (hasOrder && hasPages) append("  \u2022  ")
+        if (hasPages) append("${book.pageCount} pages")
     }
 
     Column(
@@ -129,10 +120,20 @@ fun LocalSearchResultCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (labelText.isNotEmpty()) {
+                if (book.series.isNotBlank()) {
                     Text(
-                        text = labelText,
+                        text = book.series,
                         style = MaterialTheme.typography.labelLarge,
+                        color = primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (countsText.isNotEmpty()) {
+                    Text(
+                        text = countsText,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = metaColor,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -179,21 +180,12 @@ fun OnlineSearchResultCard(
     } else {
         ""
     }
-    val labelText = buildAnnotatedString {
-        val hasSeries = result.series.isNotBlank()
+    val countsText = buildAnnotatedString {
         val hasOrder = orderText.isNotEmpty()
         val hasPages = result.pageCount > 0
-        if (hasSeries) {
-            withStyle(SpanStyle(color = primary)) { append(result.series) }
-        }
-        if (hasOrder) {
-            if (hasSeries) withStyle(SpanStyle(color = metaColor)) { append("  •  ") }
-            withStyle(SpanStyle(color = metaColor)) { append(orderText) }
-        }
-        if (hasPages) {
-            if (hasSeries || hasOrder) withStyle(SpanStyle(color = metaColor)) { append("  •  ") }
-            withStyle(SpanStyle(color = metaColor)) { append("${result.pageCount} pages") }
-        }
+        if (hasOrder) append(orderText)
+        if (hasOrder && hasPages) append("  \u2022  ")
+        if (hasPages) append("${result.pageCount} pages")
     }
     val resultTag = result.key.substringAfterLast('/')
 
@@ -231,10 +223,20 @@ fun OnlineSearchResultCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (labelText.isNotEmpty()) {
+                if (result.series.isNotBlank()) {
                     Text(
-                        text = labelText,
+                        text = result.series,
                         style = MaterialTheme.typography.labelLarge,
+                        color = primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (countsText.isNotEmpty()) {
+                    Text(
+                        text = countsText,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = metaColor,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -287,21 +289,12 @@ fun SearchBookPreviewSheet(
     val primary = MaterialTheme.colorScheme.primary
     val previewCoverWidth = 100.dp
     val orderText = book.seriesOrder?.let { seriesOrderLabel(it) }.orEmpty()
-    val labelText = buildAnnotatedString {
-        val hasSeries = book.series.isNotBlank()
+    val countsText = buildAnnotatedString {
         val hasOrder = orderText.isNotEmpty()
         val hasPages = book.pageCount > 0
-        if (hasSeries) {
-            withStyle(SpanStyle(color = primary)) { append(book.series) }
-        }
-        if (hasOrder) {
-            if (hasSeries) withStyle(SpanStyle(color = metaColor)) { append("  •  ") }
-            withStyle(SpanStyle(color = metaColor)) { append(orderText) }
-        }
-        if (hasPages) {
-            if (hasSeries || hasOrder) withStyle(SpanStyle(color = metaColor)) { append("  •  ") }
-            withStyle(SpanStyle(color = metaColor)) { append("${book.pageCount} pages") }
-        }
+        if (hasOrder) append(orderText)
+        if (hasOrder && hasPages) append("  \u2022  ")
+        if (hasPages) append("${book.pageCount} pages")
     }
 
     ModalBottomSheet(
@@ -344,10 +337,20 @@ fun SearchBookPreviewSheet(
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (labelText.isNotEmpty()) {
+                    if (book.series.isNotBlank()) {
                         Text(
-                            text = labelText,
+                            text = book.series,
                             style = MaterialTheme.typography.labelLarge,
+                            color = primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (countsText.isNotEmpty()) {
+                        Text(
+                            text = countsText,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = metaColor,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )

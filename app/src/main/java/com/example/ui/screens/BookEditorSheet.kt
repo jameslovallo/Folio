@@ -66,6 +66,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -286,58 +287,36 @@ private fun BookDetailContent(
                         val hasSeries = effectiveSeries.isNotBlank()
                         val hasOrder = orderText.isNotEmpty()
                         val hasPages = book.pageCount > 0
-                        if (hasSeries || hasOrder || hasPages) {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(0.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                if (hasSeries) {
-                                    Text(
-                                        text = effectiveSeries,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier
-                                            .clickable { onExploreSeries(effectiveSeries, effectiveSeriesId, book.primaryAuthor) }
-                                            .testTag("detail_series_button")
-                                    )
-                                }
-                                if (hasOrder) {
-                                    if (hasSeries) {
-                                        Text(
-                                            text = "  •  ",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = metaColor
-                                        )
-                                    }
-                                    Text(
-                                        text = orderText,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = metaColor
-                                    )
-                                }
-                                if (hasPages) {
-                                    if (hasSeries || hasOrder) {
-                                        Text(
-                                            text = "  •  ",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = metaColor
-                                        )
-                                    }
-                                    Text(
-                                        text = "${book.pageCount} pages",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = metaColor
-                                    )
-                                }
-                            }
-                        }
-                        if (!hasSeries && isResolvingSeries) {
+                        if (hasSeries) {
+                            Text(
+                                text = effectiveSeries,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .clickable { onExploreSeries(effectiveSeries, effectiveSeriesId, book.primaryAuthor) }
+                                    .testTag("detail_series_button")
+                            )
+                        } else if (isResolvingSeries) {
                             LinearProgressIndicator(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(vertical = 4.dp)
+                            )
+                        }
+                        if (hasOrder || hasPages) {
+                            val countsText = buildAnnotatedString {
+                                if (hasOrder) append(orderText)
+                                if (hasOrder && hasPages) append("  \u2022  ")
+                                if (hasPages) append("${book.pageCount} pages")
+                            }
+                            Text(
+                                text = countsText,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = metaColor,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         if (authorLine.isNotBlank()) {
@@ -364,7 +343,7 @@ private fun BookDetailContent(
                 onClick = onDismiss,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = 4.dp, end = 4.dp)
+                    .padding(end = 20.dp)
                     .testTag("detail_close_button")
             ) {
                 Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.cd_close))
