@@ -9,6 +9,8 @@ import com.example.data.local.UserPreferences
 import com.example.data.model.AttachmentEntity
 import com.example.data.model.BookEntity
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -25,6 +27,8 @@ class LibrarySyncManager(
     private val attachmentDao: AttachmentDao
 ) {
     data class SyncResult(val success: Boolean, val message: String)
+
+    private val manifestMutex = Mutex()
 
     suspend fun push(
         preferences: UserPreferences,
@@ -136,14 +140,21 @@ class LibrarySyncManager(
             for ((incoming, mappedBookId) in toApply) {
                 val existing = attachmentDao.findByBookAndName(mappedBookId, incoming.displayName)
                 if (existing != null) {
+                    // Keep whichever device saved playback progress most recently.
+                    val takeIncomingProgress = incoming.progressUpdatedAt >= existing.progressUpdatedAt
                     attachmentDao.update(
                         existing.copy(
                             kind = incoming.kind,
                             relativePath = incoming.relativePath,
                             mimeType = incoming.mimeType,
-                            positionMs = incoming.positionMs,
-                            durationMs = incoming.durationMs,
-                            epubPage = incoming.epubPage
+                            positionMs = if (takeIncomingProgress) incoming.positionMs else existing.positionMs,
+                            durationMs = if (takeIncomingProgress) incoming.durationMs else existing.durationMs,
+                            epubPage = if (takeIncomingProgress) incoming.epubPage else existing.epubPage,
+                            progressUpdatedAt = if (takeIncomingProgress) {
+                                incoming.progressUpdatedAt
+                            } else {
+                                existing.progressUpdatedAt
+                            }
                         )
                     )
                 } else {
@@ -156,11 +167,32 @@ class LibrarySyncManager(
         }
     }
 
+    /** Writes only the library manifest so progress changes reach the sync folder. */
+    suspend fun pushManifest(preferences: UserPreferences): Boolean = withContext(Dispatchers.IO) {
+        manifestMutex.withLock {
+            runCatching {
+                val tree = localTree(preferences) ?: return@runCatching false
+                val books = bookDao.getAllBooksSnapshot()
+                val attachments = attachmentDao.getAllSnapshot()
+                writeLocalBytes(
+                    tree,
+                    listOf(MANIFEST_NAME),
+                    payload(books, attachments).toString().toByteArray(Charsets.UTF_8)
+                )
+                true
+            }.getOrDefault(false)
+        }
+    }
+
     private fun localTree(preferences: UserPreferences): DocumentFile? {
         if (preferences.localTreeUri.isBlank()) return null
+        return treeFor(preferences.localTreeUri)
+    }
+
+    private fun treeFor(treeUri: String): DocumentFile? {
         return runCatching {
-            val tree = DocumentFile.fromTreeUri(context, Uri.parse(preferences.localTreeUri)) ?: return null
-            if (tree.exists() && tree.canWrite()) tree else null
+            val tree = DocumentFile.fromTreeUri(context, Uri.parse(treeUri)) ?: return null
+            if (tree.exists()) tree else null
         }.getOrNull()
     }
 
@@ -330,6 +362,7 @@ class LibrarySyncManager(
         put("durationMs", attachment.durationMs)
         put("epubPage", attachment.epubPage)
         put("addedAt", attachment.addedAt)
+        put("progressUpdatedAt", attachment.progressUpdatedAt)
     }
 
     private fun attachmentFromJson(obj: JSONObject): AttachmentEntity = AttachmentEntity(
@@ -342,7 +375,8 @@ class LibrarySyncManager(
         positionMs = obj.optLong("positionMs", 0L),
         durationMs = obj.optLong("durationMs", 0L),
         epubPage = obj.optInt("epubPage", 0),
-        addedAt = obj.optLong("addedAt", System.currentTimeMillis())
+        addedAt = obj.optLong("addedAt", System.currentTimeMillis()),
+        progressUpdatedAt = obj.optLong("progressUpdatedAt", 0L)
     )
 
     companion object {

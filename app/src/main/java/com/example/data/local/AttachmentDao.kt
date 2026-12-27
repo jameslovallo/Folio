@@ -38,9 +38,9 @@ interface AttachmentDao {
     @Query("DELETE FROM attachments WHERE bookId = :bookId")
     suspend fun deleteForBook(bookId: Long)
 
-    @Query("UPDATE attachments SET positionMs = :positionMs, durationMs = :durationMs WHERE id = :id")
-    suspend fun updateAudioProgress(id: Long, positionMs: Long, durationMs: Long)
+    @Query("UPDATE attachments SET positionMs = :positionMs, durationMs = :durationMs, progressUpdatedAt = :updatedAt WHERE id = :id")
+    suspend fun updateAudioProgress(id: Long, positionMs: Long, durationMs: Long, updatedAt: Long)
 
-    @Query("UPDATE attachments SET epubPage = :page WHERE id = :id")
-    suspend fun updateEpubPage(id: Long, page: Int)
+    @Query("UPDATE attachments SET epubPage = :page, progressUpdatedAt = :updatedAt WHERE id = :id")
+    suspend fun updateEpubPage(id: Long, page: Int, updatedAt: Long)
 }

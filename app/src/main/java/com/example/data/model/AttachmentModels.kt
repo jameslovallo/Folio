@@ -19,7 +19,8 @@ data class AttachmentEntity(
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val epubPage: Int = 0,
-    val addedAt: Long = System.currentTimeMillis()
+    val addedAt: Long = System.currentTimeMillis(),
+    val progressUpdatedAt: Long = 0L
 ) {
     val isAudio: Boolean get() = kind == AttachmentKinds.AUDIO
     val isEpub: Boolean get() = kind == AttachmentKinds.EPUB

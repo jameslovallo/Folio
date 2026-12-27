@@ -171,11 +171,24 @@ class FolioRepository(
         LibraryFiles.fileFor(filesContext, attachment.relativePath)
 
     suspend fun updateAudioProgress(attachmentId: Long, positionMs: Long, durationMs: Long) {
-        attachmentDao.updateAudioProgress(attachmentId, positionMs, durationMs)
+        withContext(Dispatchers.IO) {
+            attachmentDao.updateAudioProgress(attachmentId, positionMs, durationMs, System.currentTimeMillis())
+            pushManifestIfConfigured()
+        }
     }
 
     suspend fun updateEpubPage(attachmentId: Long, page: Int) {
-        attachmentDao.updateEpubPage(attachmentId, page)
+        withContext(Dispatchers.IO) {
+            attachmentDao.updateEpubPage(attachmentId, page, System.currentTimeMillis())
+            pushManifestIfConfigured()
+        }
+    }
+
+    private suspend fun pushManifestIfConfigured() {
+        val prefs = preferencesRepository.userPreferences.first()
+        if (prefs.localTreeUri.isNotBlank()) {
+            syncManager.pushManifest(prefs)
+        }
     }
 
     suspend fun setLastAudioAttachment(attachmentId: Long) {

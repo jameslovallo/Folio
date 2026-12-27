@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.data.model.AttachmentEntity
 import com.example.data.model.BookEntity
 
-@Database(entities = [BookEntity::class, AttachmentEntity::class], version = 5, exportSchema = false)
+@Database(entities = [BookEntity::class, AttachmentEntity::class], version = 6, exportSchema = false)
 abstract class FolioDatabase : RoomDatabase() {
     abstract fun bookDao(): BookDao
     abstract fun attachmentDao(): AttachmentDao
@@ -51,6 +51,12 @@ abstract class FolioDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE attachments ADD COLUMN progressUpdatedAt INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         @Volatile
         private var instance: FolioDatabase? = null
 
@@ -61,7 +67,7 @@ abstract class FolioDatabase : RoomDatabase() {
                     FolioDatabase::class.java,
                     "folio_library.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { instance = it }
