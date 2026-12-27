@@ -243,7 +243,7 @@ fun MarkdownText(
                     style = style,
                     color = color
                 )
-                is MarkdownBlock.Bullet -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                is MarkdownBlock.Bullet -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(text = "•", style = style, color = color)
                     Text(
                         text = buildInline(block.text, linkColor, codeBackground),

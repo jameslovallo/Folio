@@ -133,8 +133,9 @@ fun MiniPlayerBar(
             }
         }
         if (metaLabel.isNotBlank()) {
+            // The separator takes the trailing text color.
             withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)) {
-                if (seriesTitle.isNotBlank()) append(" \u2022 ")
+                if (seriesTitle.isNotBlank()) append("  \u2022  ")
                 append(metaLabel)
             }
         }

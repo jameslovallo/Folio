@@ -1115,8 +1115,9 @@ private fun ScrollingBookshelf(
                     append(title)
                 }
                 if (!authorSummary.isNullOrBlank()) {
+                    // The separator takes the trailing (author) color.
                     withStyle(SpanStyle(color = metaColor)) {
-                        append(" \u2022 ")
+                        append("  \u2022  ")
                         append(authorSummary)
                     }
                 }
