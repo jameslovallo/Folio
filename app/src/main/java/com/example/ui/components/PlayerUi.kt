@@ -20,8 +20,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.SoundDetectionLoudSound
-import androidx.compose.material.icons.outlined.SoundDetectionLoudSound
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -50,11 +48,13 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.cast.MediaRouteButton
 import androidx.media3.common.util.UnstableApi
+import com.example.R
 import java.util.Locale
 
 fun formatPlayerTime(ms: Long): String {
@@ -337,11 +337,13 @@ fun FullPlayerOverlay(
                         .testTag("full_player_boost")
                 ) {
                     Icon(
-                        imageVector = if (boostEnabled) {
-                            Icons.Filled.SoundDetectionLoudSound
-                        } else {
-                            Icons.Outlined.SoundDetectionLoudSound
-                        },
+                        painter = painterResource(
+                            id = if (boostEnabled) {
+                                R.drawable.ic_sound_detection_loud_sound_filled
+                            } else {
+                                R.drawable.ic_sound_detection_loud_sound
+                            }
+                        ),
                         contentDescription = if (boostEnabled) "Volume boost on" else "Volume boost off",
                         modifier = Modifier.size(24.dp)
                     )
