@@ -297,36 +297,30 @@ private fun BookDetailContent(
                         val hasSeries = effectiveSeries.isNotBlank()
                         val hasOrder = orderText.isNotEmpty()
                         val hasPages = book.pageCount > 0
-                        if (hasSeries) {
+                        val seriesLine = buildList {
+                            if (hasSeries) add(effectiveSeries)
+                            if (hasOrder) add(orderText)
+                        }.joinToString(" ")
+                        if (seriesLine.isNotEmpty()) {
                             Text(
-                                text = effectiveSeries,
+                                text = seriesLine,
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.primary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .clickable { onExploreSeries(effectiveSeries, effectiveSeriesId, book.primaryAuthor) }
-                                    .testTag("detail_series_button")
+                                modifier = if (hasSeries) {
+                                    Modifier
+                                        .clickable { onExploreSeries(effectiveSeries, effectiveSeriesId, book.primaryAuthor) }
+                                        .testTag("detail_series_button")
+                                } else {
+                                    Modifier
+                                }
                             )
                         } else if (isResolvingSeries) {
                             LinearProgressIndicator(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(vertical = 4.dp)
-                            )
-                        }
-                        if (hasOrder || hasPages) {
-                            val countsText = buildAnnotatedString {
-                                if (hasOrder) append(orderText)
-                                if (hasOrder && hasPages) append("  \u2022  ")
-                                if (hasPages) append("${book.pageCount} pages")
-                            }
-                            Text(
-                                text = countsText,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = metaColor,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         if (authorLine.isNotBlank()) {
@@ -343,6 +337,15 @@ private fun BookDetailContent(
                                 } else {
                                     Modifier
                                 }
+                            )
+                        }
+                        if (hasPages) {
+                            Text(
+                                text = "${book.pageCount} pages",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = metaColor,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }

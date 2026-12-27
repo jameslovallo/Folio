@@ -86,13 +86,23 @@ fun ShelfPlank(
     // is lit from above with a small top-to-bottom gradient and soft highlight.
     val darkShelf = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val ribbonSurface = MaterialTheme.colorScheme.primaryContainer
+    // Light shelves use a darker, more saturated tonal color derived from the
+    // shelf tint hue so they keep the theme palette.
+    val lightHsl = shelfTint.toHsl()
+    val lightHue = lightHsl[0]
+    val lightSat = (lightHsl[1] * 0.78f).coerceIn(0.45f, 0.68f)
     val shelfTopColor =
-        if (darkShelf) lerp(ribbonSurface, surfaceHighest, 0.22f) else shelfTint.copy(alpha = 0.58f)
+        if (darkShelf) lerp(ribbonSurface, surfaceHighest, 0.22f)
+        else Color.hsl(lightHue, lightSat, 0.64f)
     val shelfBottomColor =
-        if (darkShelf) lerp(ribbonSurface, surfaceHigh, 0.18f) else surfaceHigh
+        if (darkShelf) lerp(ribbonSurface, surfaceHigh, 0.18f)
+        else Color.hsl(lightHue, lightSat, 0.51f)
     val shelfHighlightColor =
-        if (darkShelf) lerp(ribbonSurface, Color.White, 0.18f) else surfaceHighest.copy(alpha = 0.65f)
-    val shelfEdgeColor = surfaceLowest.copy(alpha = 0.55f)
+        if (darkShelf) lerp(ribbonSurface, Color.White, 0.18f)
+        else Color.hsl(lightHue, lightSat * 0.65f, 0.80f)
+    val shelfEdgeColor =
+        if (darkShelf) surfaceLowest.copy(alpha = 0.55f)
+        else Color.hsl(lightHue, lightSat, 0.38f).copy(alpha = 0.75f)
     val shelfShadowColor = outlineSubtle.copy(alpha = 0.28f)
 
     Box(
@@ -180,6 +190,24 @@ fun ShelfPlank(
             }
         }
     }
+}
+
+private fun Color.toHsl(): FloatArray {
+    val r = red
+    val g = green
+    val b = blue
+    val max = maxOf(r, g, b)
+    val min = minOf(r, g, b)
+    val l = (max + min) / 2f
+    val d = max - min
+    val s = if (d == 0f) 0f else d / (1f - kotlin.math.abs(2f * l - 1f))
+    val h = when {
+        d == 0f -> 0f
+        max == r -> 60f * (((g - b) / d) % 6f)
+        max == g -> 60f * (((b - r) / d) + 2f)
+        else -> 60f * (((r - g) / d) + 4f)
+    }.let { if (it < 0f) it + 360f else it }
+    return floatArrayOf(h, s.coerceIn(0f, 1f), l)
 }
 
 /** Stacked icon + label action used under shelves and in the book detail sheet. */

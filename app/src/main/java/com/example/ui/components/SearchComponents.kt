@@ -255,13 +255,10 @@ fun SearchBookPreviewSheet(
     val shelfCoverWidth = 96.dp
     val currentStatus = existingBook?.statusEnum ?: ReadStatus.TO_READ
     val orderText = book.seriesOrder?.let { seriesOrderLabel(it) }.orEmpty()
-    val countsText = buildAnnotatedString {
-        val hasOrder = orderText.isNotEmpty()
-        val hasPages = book.pageCount > 0
-        if (hasOrder) append(orderText)
-        if (hasOrder && hasPages) append("  \u2022  ")
-        if (hasPages) append("${book.pageCount} pages")
-    }
+    val seriesLine = buildList {
+        if (book.series.isNotBlank()) add(book.series)
+        if (orderText.isNotEmpty()) add(orderText)
+    }.joinToString(" ")
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -306,27 +303,27 @@ fun SearchBookPreviewSheet(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.padding(end = 28.dp)
                             )
-                            if (book.series.isNotBlank()) {
+                            if (seriesLine.isNotEmpty()) {
                                 Text(
-                                    text = book.series,
+                                    text = seriesLine,
                                     style = MaterialTheme.typography.labelLarge,
                                     color = primary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            if (countsText.isNotEmpty()) {
+                            if (book.authors.isNotBlank()) {
                                 Text(
-                                    text = countsText,
+                                    text = book.authors,
                                     style = MaterialTheme.typography.labelLarge,
                                     color = metaColor,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            if (book.authors.isNotBlank()) {
+                            if (book.pageCount > 0) {
                                 Text(
-                                    text = book.authors,
+                                    text = "${book.pageCount} pages",
                                     style = MaterialTheme.typography.labelLarge,
                                     color = metaColor,
                                     maxLines = 2,
