@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -48,6 +50,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,7 +59,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -110,6 +116,22 @@ internal data class ShelfGroup(
     val books: List<BookEntity>
 )
 
+// Fixed plant order: shelves cycle through this list from top to bottom.
+private val shelfPlantDrawables = listOf(
+    R.drawable.plant_echeveria,
+    R.drawable.plant_aloe,
+    R.drawable.plant_cactus,
+    R.drawable.plant_jade,
+    R.drawable.plant_pearls,
+    R.drawable.plant_haworthia,
+    R.drawable.plant_prickly_pear,
+    R.drawable.plant_burros_tail,
+    R.drawable.plant_panda,
+    R.drawable.plant_snake,
+    R.drawable.plant_paddle,
+    R.drawable.plant_moon_cactus
+)
+
 @Composable
 fun LibraryScreen(
     books: List<BookEntity>,
@@ -127,6 +149,7 @@ fun LibraryScreen(
     onAddSearchResult: (SearchBookResult, ReadStatus, BookFormat, Boolean) -> Unit,
     onBookClick: (BookEntity) -> Unit,
     onBookLongClick: (BookEntity) -> Unit,
+    onMatchSeries: (books: List<BookEntity>, targetSeries: String, targetSeriesId: String) -> Unit,
     onCoverLoadFailed: (BookEntity) -> Unit,
     onAddManualBook: () -> Unit,
     onImportCsv: () -> Unit,
@@ -135,6 +158,10 @@ fun LibraryScreen(
     val focusManager = LocalFocusManager.current
     val focusRequester = remember { FocusRequester() }
     var previewBook by remember { mutableStateOf<SearchBookResult?>(null) }
+    var matchSeriesKey by remember { mutableStateOf<String?>(null) }
+    val allLibraryShelves = remember(books) {
+        groupBySeriesShelves(books = books, libraryContext = books)
+    }
 
     BackHandler(enabled = isSearchActive) {
         focusManager.clearFocus()
@@ -163,6 +190,17 @@ fun LibraryScreen(
             books = books.filter { it.statusEnum == ReadStatus.READ },
             libraryContext = books
         )
+    }
+    // Plants follow one fixed sequence down the page, restarting after the last one.
+    val shelfPlantIndices = remember(readingBooks, toReadShelves, readShelves) {
+        val shelfKeys = buildList {
+            if (readingBooks.isNotEmpty()) add("shelf_reading")
+            toReadShelves.forEach { add("to_read_${it.key}") }
+            readShelves.forEach { add("read_${it.key}") }
+        }
+        shelfKeys.withIndex().associate { (index, key) ->
+            key to (index % shelfPlantDrawables.size)
+        }
     }
 
     val localSearchResults = remember(books, searchQuery, isSearchActive) {
@@ -545,6 +583,7 @@ fun LibraryScreen(
                             isSeries = false,
                             showProgress = true,
                             showSeriesOrderBadge = false,
+                            plantIndex = shelfPlantIndices["shelf_reading"] ?: 0,
                             onBookClick = onBookClick,
                             onBookLongClick = onBookLongClick,
                             onCoverLoadFailed = onCoverLoadFailed,
@@ -574,8 +613,14 @@ fun LibraryScreen(
                             isSeries = shelf.isSeries,
                             showProgress = false,
                             showSeriesOrderBadge = shelf.isSeries,
+                            plantIndex = shelfPlantIndices["to_read_${shelf.key}"] ?: 0,
                             onBookClick = onBookClick,
                             onBookLongClick = onBookLongClick,
+                            onSeriesLongClick = if (shelf.isSeries) {
+                                { matchSeriesKey = shelf.key }
+                            } else {
+                                null
+                            },
                             onCoverLoadFailed = onCoverLoadFailed,
                             modifier = Modifier.padding(bottom = 30.dp)
                         )
@@ -603,8 +648,14 @@ fun LibraryScreen(
                             isSeries = shelf.isSeries,
                             showProgress = false,
                             showSeriesOrderBadge = shelf.isSeries,
+                            plantIndex = shelfPlantIndices["read_${shelf.key}"] ?: 0,
                             onBookClick = onBookClick,
                             onBookLongClick = onBookLongClick,
+                            onSeriesLongClick = if (shelf.isSeries) {
+                                { matchSeriesKey = shelf.key }
+                            } else {
+                                null
+                            },
                             onCoverLoadFailed = onCoverLoadFailed,
                             modifier = Modifier.padding(bottom = 30.dp)
                         )
@@ -612,6 +663,26 @@ fun LibraryScreen(
                 }
             }
         }
+    }
+
+    matchSeriesKey?.let { sourceKey ->
+        val sourceShelf = allLibraryShelves.firstOrNull { it.key == sourceKey }
+        val targetShelves = allLibraryShelves.filter { it.isSeries && it.key != sourceKey }
+        MatchSeriesSheet(
+            sourceTitle = sourceShelf?.title ?: "Series",
+            sourceCount = sourceShelf?.books?.size ?: 0,
+            targets = targetShelves,
+            onDismiss = { matchSeriesKey = null },
+            onPick = { target ->
+                val sourceBooks = sourceShelf?.books.orEmpty()
+                val targetId = target.books
+                    .firstOrNull { it.seriesId.isNotBlank() }
+                    ?.seriesId
+                    .orEmpty()
+                onMatchSeries(sourceBooks, target.title, targetId)
+                matchSeriesKey = null
+            }
+        )
     }
 
     previewBook?.let { selected ->
@@ -880,6 +951,7 @@ private fun SectionHeading(
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ScrollingBookshelf(
     books: List<BookEntity>,
@@ -893,31 +965,65 @@ private fun ScrollingBookshelf(
     onBookClick: (BookEntity) -> Unit,
     onBookLongClick: (BookEntity) -> Unit,
     onCoverLoadFailed: (BookEntity) -> Unit,
+    onSeriesLongClick: (() -> Unit)? = null,
+    plantIndex: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val surfaceHigh = MaterialTheme.colorScheme.surfaceContainerHigh
     val surfaceHighest = MaterialTheme.colorScheme.surfaceContainerHighest
     val surfaceLowest = MaterialTheme.colorScheme.surfaceContainerLowest
     val outlineSubtle = MaterialTheme.colorScheme.outlineVariant
+    // One fixed shelf height for every shelf (2:3 book shape) so shelves
+    // never move while a row scrolls past covers with other aspect ratios.
+    val shelfBookHeight = coverWidth * 1.5f
 
     Column(modifier = modifier.fillMaxWidth()) {
         // Horizontal scrolling row of pure book covers extending to screen edges while keeping initial offset (16.dp + 10.dp)
-        LazyRow(
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 26.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.Bottom
-        ) {
-            items(items = books, key = { it.id }) { book ->
-                ShelfBookCell(
-                    book = book,
-                    showProgress = showProgress,
-                    showSeriesOrderBadge = showSeriesOrderBadge,
-                    onClick = { onBookClick(book) },
-                    onLongClick = { onBookLongClick(book) },
-                    onCoverLoadFailed = { onCoverLoadFailed(book) },
-                    // Width is fixed; height follows the cover's real shape.
-                    modifier = Modifier.width(coverWidth)
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val horizontalPadding = 26.dp
+            val bookGap = 12.dp
+            val plantSize = 84.dp
+            val plantGap = 16.dp
+            val plantEndPadding = 24.dp
+            val booksWidth = horizontalPadding * 2 +
+                coverWidth * books.size +
+                bookGap * (books.size - 1).coerceAtLeast(0)
+            val showPlant = books.size in 1..2 &&
+                (maxWidth - booksWidth) >= (plantSize + plantGap + plantEndPadding)
+
+            LazyRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(shelfBookHeight),
+                contentPadding = PaddingValues(horizontal = horizontalPadding),
+                horizontalArrangement = Arrangement.spacedBy(bookGap),
+                verticalAlignment = Alignment.Bottom
+            ) {
+                items(items = books, key = { it.id }) { book ->
+                    ShelfBookCell(
+                        book = book,
+                        showProgress = showProgress,
+                        showSeriesOrderBadge = showSeriesOrderBadge,
+                        onClick = { onBookClick(book) },
+                        onLongClick = { onBookLongClick(book) },
+                        onCoverLoadFailed = { onCoverLoadFailed(book) },
+                        // Width and slot height are fixed; the cover fits inside the slot.
+                        shelfHeight = shelfBookHeight,
+                        modifier = Modifier.width(coverWidth)
+                    )
+                }
+            }
+
+            if (showPlant) {
+                Image(
+                    painter = painterResource(shelfPlantDrawables[plantIndex]),
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = plantEndPadding)
+                        .size(plantSize)
+                        .testTag("shelf_plant")
                 )
             }
         }
@@ -1004,11 +1110,20 @@ private fun ScrollingBookshelf(
                 style = MaterialTheme.typography.labelLarge,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(
-                    start = 24.dp,
-                    end = 24.dp,
-                    top = 2.dp
-                )
+                modifier = if (onSeriesLongClick != null) {
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .combinedClickable(onClick = {}, onLongClick = onSeriesLongClick)
+                        .padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 6.dp)
+                        .testTag("series_shelf_label")
+                } else {
+                    Modifier.padding(
+                        start = 24.dp,
+                        end = 24.dp,
+                        top = 2.dp
+                    )
+                }
             )
         }
     }
@@ -1023,6 +1138,7 @@ private fun ShelfBookCell(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onCoverLoadFailed: () -> Unit,
+    shelfHeight: Dp,
     modifier: Modifier = Modifier
 ) {
     val coverShape = RoundedCornerShape(
@@ -1032,43 +1148,48 @@ private fun ShelfBookCell(
         bottomEnd = 3.dp
     )
     Box(
-        modifier = modifier
-            .shadow(
-                elevation = 4.dp,
-                shape = coverShape,
-                ambientColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.25f),
-                spotColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.30f)
-            )
-            .clip(coverShape)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .testTag("library_book_card_${book.id}")
+        modifier = modifier.height(shelfHeight),
+        contentAlignment = Alignment.BottomCenter
     ) {
-        BookCoverArt(
-            title = book.title,
-            author = book.primaryAuthor,
-            coverUrl = book.effectiveCoverUrl,
-            cornerRadius = 0.dp,
-            onImageError = onCoverLoadFailed,
-            modifier = Modifier.fillMaxWidth()
-        )
-        if (showSeriesOrderBadge && book.seriesOrder != null) {
-            SeriesBookmarkRibbon(
-                seriesOrder = book.seriesOrder,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(end = 7.dp)
+        Box(
+            modifier = Modifier
+                .shadow(
+                    elevation = 4.dp,
+                    shape = coverShape,
+                    ambientColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.25f),
+                    spotColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.30f)
+                )
+                .clip(coverShape)
+                .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                .testTag("library_book_card_${book.id}")
+        ) {
+            BookCoverArt(
+                title = book.title,
+                author = book.primaryAuthor,
+                coverUrl = book.effectiveCoverUrl,
+                cornerRadius = 0.dp,
+                onImageError = onCoverLoadFailed,
+                modifier = Modifier.fillMaxWidth()
             )
-        }
-        if (showProgress && book.pageCount > 0 && book.currentPage > 0) {
-            LinearProgressIndicator(
-                progress = { book.progressFraction },
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(4.dp)
-            )
+            if (showSeriesOrderBadge && book.seriesOrder != null) {
+                SeriesBookmarkRibbon(
+                    seriesOrder = book.seriesOrder,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(end = 7.dp)
+                )
+            }
+            if (showProgress && book.pageCount > 0 && book.currentPage > 0) {
+                LinearProgressIndicator(
+                    progress = { book.progressFraction },
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(4.dp)
+                )
+            }
         }
     }
 }
@@ -1118,6 +1239,101 @@ private fun SeriesBookmarkRibbon(
             color = ribbonContent,
             maxLines = 1
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MatchSeriesSheet(
+    sourceTitle: String,
+    sourceCount: Int,
+    targets: List<ShelfGroup>,
+    onDismiss: () -> Unit,
+    onPick: (ShelfGroup) -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp)
+                .testTag("match_series_sheet"),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "Match Series",
+                style = MaterialTheme.typography.titleLarge
+            )
+            Text(
+                text = if (sourceCount > 0) {
+                    val countLabel = if (sourceCount == 1) "1 book" else "$sourceCount books"
+                    "Pick the series to move \"$sourceTitle\" ($countLabel) into. Reading order numbers stay the same."
+                } else {
+                    "Pick the series to move \"$sourceTitle\" into."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (targets.isEmpty()) {
+                Text(
+                    text = "No other series in your library yet.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 12.dp)
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(
+                        items = targets,
+                        key = { it.key }
+                    ) { target ->
+                        val count = target.books.size
+                        val countLabel = if (count == 1) "1 book" else "$count books"
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable { onPick(target) }
+                                .testTag("match_series_target_${target.key}")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = target.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Spacer(Modifier.width(12.dp))
+                                Text(
+                                    text = countLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -406,6 +406,19 @@ class FolioViewModel(
         }
     }
 
+    fun matchSeriesToTarget(sourceBooks: List<BookEntity>, targetSeries: String, targetSeriesId: String) {
+        viewModelScope.launch {
+            val moved = repository.matchSeriesToTarget(sourceBooks, targetSeries, targetSeriesId)
+            val target = targetSeries.trim()
+            val message = if (moved > 0) {
+                "Matched $moved ${if (moved == 1) "book" else "books"} to \"$target\""
+            } else {
+                "Series already matched to \"$target\""
+            }
+            _events.emit(UiEvent.Snackbar(message))
+        }
+    }
+
     fun updateReadingStatus(book: BookEntity, newStatus: ReadStatus) {
         if (book.statusEnum == newStatus) return
         viewModelScope.launch {

@@ -1,7 +1,9 @@
 package com.example.ui.components
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -28,13 +30,13 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.media3.cast.MediaRouteButton
 import androidx.media3.common.util.UnstableApi
 import com.example.R
+import kotlinx.coroutines.delay
 import java.util.Locale
 
 fun formatPlayerTime(ms: Long): String {
@@ -89,9 +92,11 @@ fun MiniPlayerBar(
             .fillMaxWidth()
             .testTag("mini_player_bar"),
         shape = RectangleShape,
-        color = NavigationBarDefaults.containerColor,
+        // Same explicit container color as the full player so the bar never
+        // changes tone between the restored player and the mini player.
+        color = MaterialTheme.colorScheme.surfaceContainer,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        tonalElevation = NavigationBarDefaults.Elevation,
+        tonalElevation = 0.dp,
         shadowElevation = 0.dp
     ) {
         Column(modifier = Modifier.navigationBarsPadding()) {
@@ -229,6 +234,14 @@ fun FullPlayerOverlay(
     var seeking by remember { mutableStateOf(false) }
     var dragging by remember { mutableStateOf(false) }
     var dragValue by remember { mutableStateOf(0f) }
+    // Bumped on every touch of the slider so the idle timer restarts.
+    var inputTick by remember { mutableStateOf(0) }
+    LaunchedEffect(seeking, dragging, inputTick) {
+        if (seeking && !dragging) {
+            delay(3_000L)
+            seeking = false
+        }
+    }
     // Circle while paused, rounded square while playing.
     val playCornerRadius by animateDpAsState(
         targetValue = if (isPlaying) 20.dp else 34.dp,
@@ -238,7 +251,7 @@ fun FullPlayerOverlay(
 
     Surface(
         modifier = modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.surface
+        color = MaterialTheme.colorScheme.surfaceContainer
     ) {
         Column(
             modifier = Modifier
@@ -295,48 +308,59 @@ fun FullPlayerOverlay(
             Spacer(Modifier.weight(0.5f))
 
             val progress = (positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
-            // Collapsed bar until tapped; the tap opens the slider for seeking.
+            // Read-only bar until tapped; the tap opens the slider for seeking
+            // and it returns to read-only after 3 seconds without input.
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp),
                 contentAlignment = Alignment.Center
             ) {
-                if (seeking) {
-                    val sliderValue = if (dragging) dragValue else progress
-                    Slider(
-                        value = sliderValue,
-                        onValueChange = {
-                            dragging = true
-                            dragValue = it
-                        },
-                        onValueChangeFinished = {
-                            dragging = false
-                            onSeekTo((dragValue * safeDuration).toLong())
-                            seeking = false
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("full_player_slider")
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(onClickLabel = "Seek") { seeking = true }
-                            .testTag("full_player_progress"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        LinearProgressIndicator(
-                            progress = { progress },
+                Crossfade(
+                    targetState = seeking,
+                    animationSpec = tween(durationMillis = 220),
+                    label = "seek_mode"
+                ) { editing ->
+                    if (editing) {
+                        val sliderValue = if (dragging) dragValue else progress
+                        Slider(
+                            value = sliderValue,
+                            onValueChange = {
+                                dragging = true
+                                dragValue = it
+                                inputTick++
+                            },
+                            onValueChangeFinished = {
+                                dragging = false
+                                onSeekTo((dragValue * safeDuration).toLong())
+                                inputTick++
+                            },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(4.dp)
-                                .clip(CircleShape),
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
-                            trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+                                .testTag("full_player_slider")
                         )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(onClickLabel = "Seek") {
+                                    seeking = true
+                                    inputTick++
+                                }
+                                .testTag("full_player_progress"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            LinearProgressIndicator(
+                                progress = { progress },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(4.dp)
+                                    .clip(CircleShape),
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)
+                            )
+                        }
                     }
                 }
             }

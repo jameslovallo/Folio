@@ -678,6 +678,35 @@ class FolioRepository(
         updated
     }
 
+    /** Moves several books into one target series, keeping each book's own order number. */
+    suspend fun matchSeriesToTarget(
+        sourceBooks: List<BookEntity>,
+        targetSeries: String,
+        targetSeriesId: String
+    ): Int = withContext(Dispatchers.IO) {
+        val cleanTarget = targetSeries.trim()
+        val cleanTargetId = targetSeriesId.trim()
+        if (cleanTarget.isEmpty() || sourceBooks.isEmpty()) return@withContext 0
+        var moved = 0
+        sourceBooks.forEach { book ->
+            val current = bookDao.getBookById(book.id) ?: return@forEach
+            if (current.series.trim().equals(cleanTarget, ignoreCase = true) &&
+                current.seriesId.trim() == cleanTargetId
+            ) {
+                return@forEach
+            }
+            bookDao.updateBook(
+                current.copy(
+                    series = cleanTarget,
+                    seriesId = cleanTargetId,
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+            moved++
+        }
+        moved
+    }
+
     /**
      * Fetches books in a series ordered by reading sequence:
      * 1) Wikidata P527 parts sorted by P1545 ordinal / publication year, batch-enriched in 1 Open Library query.

@@ -540,6 +540,9 @@ fun FolioApp(viewModel: FolioViewModel) {
                                 editingBookId = book.id
                                 editorVisible = true
                             },
+                            onMatchSeries = { books, targetSeries, targetSeriesId ->
+                                viewModel.matchSeriesToTarget(books, targetSeries, targetSeriesId)
+                            },
                             onCoverLoadFailed = viewModel::onCoverLoadFailed,
                             onAddManualBook = {
                                 editingBookId = null
