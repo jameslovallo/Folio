@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -43,6 +44,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -124,8 +127,73 @@ fun BookCoverArt(
     }
 }
 
+/**
+ * Large player cover. Keeps the cover image's own aspect ratio and shows the
+ * generated cover while loading or when no cover URL exists.
+ */
 @Composable
-private fun GeneratedBookCover(
+fun PlayerBookCover(
+    title: String,
+    author: String,
+    coverUrl: String,
+    modifier: Modifier = Modifier,
+    onImageError: (() -> Unit)? = null
+) {
+    val shape = RoundedCornerShape(16.dp)
+    var aspectRatio by remember(coverUrl) { mutableStateOf(2f / 3f) }
+    if (coverUrl.isNotBlank()) {
+        val context = LocalContext.current
+        val request = remember(coverUrl, context) {
+            ImageRequest.Builder(context)
+                .data(coverUrl)
+                .memoryCacheKey(coverUrl)
+                .diskCacheKey(coverUrl)
+                .memoryCachePolicy(CachePolicy.ENABLED)
+                .diskCachePolicy(CachePolicy.ENABLED)
+                .networkCachePolicy(CachePolicy.ENABLED)
+                .size(FolioImageLoader.COVER_TARGET_WIDTH_PX, FolioImageLoader.COVER_TARGET_HEIGHT_PX)
+                .precision(Precision.INEXACT)
+                .crossfade(false)
+                .build()
+        }
+        SubcomposeAsyncImage(
+            model = request,
+            contentDescription = "$title cover",
+            contentScale = ContentScale.Fit,
+            onSuccess = { state ->
+                val intrinsic = state.painter.intrinsicSize
+                if (intrinsic.width.isFinite() && intrinsic.height.isFinite() &&
+                    intrinsic.width > 0f && intrinsic.height > 0f
+                ) {
+                    aspectRatio = (intrinsic.width / intrinsic.height).coerceIn(0.45f, 1.8f)
+                }
+            },
+            onError = if (onImageError != null) { _ -> onImageError() } else null,
+            modifier = modifier
+                .aspectRatio(aspectRatio)
+                .clip(shape)
+                .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), shape),
+            loading = {
+                GeneratedBookCover(title = title, author = author, modifier = Modifier.fillMaxSize())
+            },
+            error = {
+                GeneratedBookCover(title = title, author = author, modifier = Modifier.fillMaxSize())
+            }
+        )
+    } else {
+        GeneratedBookCover(
+            title = title,
+            author = author,
+            modifier = modifier
+                .aspectRatio(2f / 3f)
+                .clip(shape)
+                .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), shape)
+        )
+    }
+}
+
+@Composable
+fun GeneratedBookCover(
     title: String,
     author: String,
     modifier: Modifier = Modifier

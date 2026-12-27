@@ -17,11 +17,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -102,11 +105,15 @@ fun FolioApp(viewModel: FolioViewModel) {
     var nowPlayingAttachmentId by remember { mutableStateOf<Long?>(null) }
     var currentAudioTitle by remember { mutableStateOf("") }
     var currentAudioSubtitle by remember { mutableStateOf("") }
+    var currentAudioCoverTitle by remember { mutableStateOf("") }
+    var currentAudioCoverAuthor by remember { mutableStateOf("") }
+    var currentAudioCoverUrl by remember { mutableStateOf("") }
     var isPlaying by remember { mutableStateOf(false) }
     var positionMs by remember { mutableStateOf(0L) }
     var durationMs by remember { mutableStateOf(0L) }
     var boostEnabled by remember { mutableStateOf(false) }
     var showFullPlayer by remember { mutableStateOf(false) }
+    var showCastDialog by remember { mutableStateOf(false) }
 
     DisposableEffect(Unit) {
         val future = MediaController.Builder(context, sessionToken).buildAsync()
@@ -201,6 +208,9 @@ fun FolioApp(viewModel: FolioViewModel) {
         controller.play()
         currentAudioTitle = title
         currentAudioSubtitle = subtitle
+        currentAudioCoverTitle = title
+        currentAudioCoverAuthor = book?.primaryAuthor.orEmpty()
+        currentAudioCoverUrl = book?.effectiveCoverUrl.orEmpty()
         nowPlayingAttachmentId = startTrack.id
         positionMs = startTrack.positionMs
         durationMs = startTrack.durationMs
@@ -506,6 +516,9 @@ fun FolioApp(viewModel: FolioViewModel) {
             FullPlayerOverlay(
                 title = currentAudioTitle,
                 subtitle = currentAudioSubtitle,
+                coverTitle = currentAudioCoverTitle,
+                coverAuthor = currentAudioCoverAuthor,
+                coverUrl = currentAudioCoverUrl,
                 isPlaying = isPlaying,
                 positionMs = positionMs,
                 durationMs = durationMs,
@@ -520,6 +533,7 @@ fun FolioApp(viewModel: FolioViewModel) {
                 onSeekForward = { seekWithinBook(30_000L) },
                 onSeekTo = { target -> mediaController?.seekTo(target.coerceAtLeast(0L)) },
                 onToggleBoost = { setVolumeBoost(!boostEnabled) },
+                onCast = { showCastDialog = true },
                 onCollapse = {
                     val controller = mediaController
                     val id = nowPlayingAttachmentId
@@ -531,6 +545,19 @@ fun FolioApp(viewModel: FolioViewModel) {
                         )
                     }
                     showFullPlayer = false
+                }
+            )
+        }
+
+        if (showCastDialog) {
+            AlertDialog(
+                onDismissRequest = { showCastDialog = false },
+                title = { Text("Cast") },
+                text = {
+                    Text("Casting is not available yet. Audio plays on this device only.")
+                },
+                confirmButton = {
+                    TextButton(onClick = { showCastDialog = false }) { Text("OK") }
                 }
             )
         }
