@@ -85,7 +85,7 @@ fun MiniPlayerBar(
             .testTag("mini_player_bar"),
         shape = RectangleShape,
         color = NavigationBarDefaults.containerColor,
-        contentColor = NavigationBarDefaults.contentColor,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         tonalElevation = NavigationBarDefaults.Elevation,
         shadowElevation = 0.dp
     ) {
