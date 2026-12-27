@@ -410,7 +410,7 @@ private fun BookDetailContent(
             Text(text = "Book Files", style = MaterialTheme.typography.titleSmall)
             if (attachments.isEmpty()) {
                 Text(
-                    text = "Attach EPUB or audiobook files. Files are stored by author, series, and title in your library folder.",
+                    text = "Load EPUB or audiobook files. Files are stored by author, series, and title in your library folder.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -424,7 +424,7 @@ private fun BookDetailContent(
                 ) {
                     Icon(Icons.Rounded.AttachFile, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Attach Files", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("Load Files", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             } else {
                 attachments.forEach { attachment ->

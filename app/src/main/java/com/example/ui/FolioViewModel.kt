@@ -617,9 +617,9 @@ class FolioViewModel(
                 runCatching { repository.addAttachment(book, null, uri) }.getOrNull()
             }
             val message = when {
-                added.isEmpty() -> "Could not attach those files"
-                added.size == 1 -> "Attached \"${added.first().displayName}\""
-                else -> "Attached ${added.size} files"
+                added.isEmpty() -> "Could not load those files"
+                added.size == 1 -> "Loaded \"${added.first().displayName}\""
+                else -> "Loaded ${added.size} files"
             }
             _events.emit(UiEvent.Snackbar(message))
         }
