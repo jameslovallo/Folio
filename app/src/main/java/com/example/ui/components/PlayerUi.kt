@@ -103,7 +103,6 @@ fun MiniPlayerBar(
     val barColor = MaterialTheme.colorScheme.surfaceContainer
     val screenBackground = MaterialTheme.colorScheme.background
     val scrimHeight = 104.dp
-    val shadowHeight = 16.dp
     val startPadding = 14.dp
     val endPadding = 8.dp
     val topPadding = 12.dp
@@ -122,9 +121,6 @@ fun MiniPlayerBar(
         0.75f to screenBackground.copy(alpha = 0.72f),
         0.9f to screenBackground.copy(alpha = 0.92f),
         1f to screenBackground
-    )
-    val shadowBrush = Brush.verticalGradient(
-        colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.12f))
     )
     // Same label format as the shelves: series · authors.
     val metaLabel = authorLabel.ifBlank { subtitle }
@@ -148,20 +144,12 @@ fun MiniPlayerBar(
             .fillMaxWidth()
             .testTag("mini_player_bar"),
         content = {
-            // Layer 0: fade the shelves out above the bar and add a soft top shadow.
+            // Layer 0: fade the shelves out above the bar.
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(scrimHeight)
-                    .drawBehind {
-                        drawRect(brush = scrimBrush, size = size)
-                        val shadowPx = shadowHeight.toPx()
-                        drawRect(
-                            brush = shadowBrush,
-                            topLeft = Offset(0f, size.height - shadowPx),
-                            size = Size(size.width, shadowPx)
-                        )
-                    }
+                    .drawBehind { drawRect(brush = scrimBrush, size = size) }
             )
             // Layer 1: opaque bar background and tap target.
             Box(
