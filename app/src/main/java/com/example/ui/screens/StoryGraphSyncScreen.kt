@@ -3,6 +3,7 @@ package com.example.ui.screens
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,44 +11,30 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.CloudDownload
-import androidx.compose.material.icons.rounded.CloudUpload
-import androidx.compose.material.icons.rounded.ContentPaste
-import androidx.compose.material.icons.rounded.DeleteSweep
-import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.FileDownload
-import androidx.compose.material.icons.rounded.FileUpload
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -58,21 +45,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.local.UserPreferences
 import com.example.data.model.CsvImportResult
-import com.example.data.model.ThemeMode
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+private fun formatSyncDate(timestamp: Long): String =
+    SimpleDateFormat("MMM d, yyyy · h:mm a", Locale.US).format(Date(timestamp))
 
 @Composable
 fun StoryGraphSyncScreen(
@@ -101,12 +86,6 @@ fun StoryGraphSyncScreen(
     var showClearDialog by remember { mutableStateOf(false) }
     var pastedCsv by remember { mutableStateOf("") }
 
-    val previewPainter = if (LocalInspectionMode.current) {
-        painterResource(R.drawable.img_storygraph_sync)
-    } else {
-        null
-    }
-
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -127,86 +106,11 @@ fun StoryGraphSyncScreen(
                             contentDescription = stringResource(R.string.cd_back)
                         )
                     }
-                    Column(modifier = Modifier.padding(start = 4.dp)) {
-                        Text(
-                            text = "CSV SYNC & SETTINGS",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = "Sync Your Library",
-                            style = MaterialTheme.typography.displayMedium
-                        )
-                    }
-                }
-            }
-
-            item(key = "sync_hero_card") {
-                Card(
-                    shape = RoundedCornerShape(28.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column {
-                        AsyncImage(
-                            model = R.drawable.img_storygraph_sync,
-                            contentDescription = "Books flowing into reading charts illustration",
-                            placeholder = previewPainter,
-                            error = previewPainter,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(16f / 9f)
-                                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-                        )
-                        Column(
-                            modifier = Modifier.padding(20.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Text(
-                                text = "Official CSV Integration",
-                                style = MaterialTheme.typography.headlineSmall
-                            )
-                            Text(
-                                text = "Download your library CSV from The StoryGraph in your browser, then import it below to view, manage, and re-export your books.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            if (preferences.lastSyncTimestamp > 0L) {
-                                val formatted = remember(preferences.lastSyncTimestamp) {
-                                    SimpleDateFormat("MMM d, yyyy · h:mm a", Locale.US)
-                                        .format(Date(preferences.lastSyncTimestamp))
-                                }
-                                Text(
-                                    text = "Last CSV import: $formatted",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                            if (isImporting) {
-                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    runCatching {
-                                        val intent = Intent(
-                                            Intent.ACTION_VIEW,
-                                            Uri.parse("https://app.thestorygraph.com/user-export")
-                                        )
-                                        context.startActivity(intent)
-                                    }
-                                },
-                                shape = CircleShape,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("storygraph_export_web_button")
-                            ) {
-                                Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text(stringResource(R.string.action_storygraph_export_page))
-                            }
-                        }
-                    }
+                    Text(
+                        text = "Sync Your Library",
+                        style = MaterialTheme.typography.displaySmall,
+                        modifier = Modifier.padding(start = 4.dp)
+                    )
                 }
             }
 
@@ -249,8 +153,101 @@ fun StoryGraphSyncScreen(
                 }
             }
 
-            // Import & Export Actions
+            // Local folder sync with a clear current state
+            item(key = "library_sync_card") {
+                val hasFolder = localTreeUri.isNotBlank()
+                val statusTitle = when {
+                    isSyncing -> "Syncing…"
+                    !hasFolder -> "Not connected"
+                    lastLibrarySync > 0L -> "Synced"
+                    else -> "Not synced yet"
+                }
+                val statusDetail = when {
+                    isSyncing -> "Updating your local folder."
+                    !hasFolder -> "Choose a folder to save your library."
+                    lastLibrarySync > 0L -> "Last sync: ${formatSyncDate(lastLibrarySync)}"
+                    else -> "Folder selected. Tap Sync now to save your library."
+                }
+                val statusDot = when {
+                    isSyncing -> MaterialTheme.colorScheme.tertiary
+                    !hasFolder -> MaterialTheme.colorScheme.outline
+                    lastLibrarySync > 0L -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.tertiary
+                }
+                Card(
+                    shape = RoundedCornerShape(26.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text("Library Sync", style = MaterialTheme.typography.titleLarge)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.testTag("sync_status")
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(10.dp)
+                                    .clip(CircleShape)
+                                    .background(statusDot)
+                            )
+                            Text(text = statusTitle, style = MaterialTheme.typography.titleMedium)
+                        }
+                        Text(
+                            text = statusDetail,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (isSyncing) {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
+                        if (hasFolder) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Button(
+                                    onClick = onPushLibrary,
+                                    enabled = !isSyncing,
+                                    shape = CircleShape,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("sync_push_button")
+                                ) {
+                                    Text("Sync now")
+                                }
+                                FilledTonalButton(
+                                    onClick = onPullLibrary,
+                                    enabled = !isSyncing,
+                                    shape = CircleShape,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("sync_pull_button")
+                                ) {
+                                    Text("Restore")
+                                }
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = onPickLocalFolder,
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("sync_pick_local_folder")
+                        ) {
+                            Text(if (hasFolder) "Change folder" else "Choose folder")
+                        }
+                    }
+                }
+            }
+
+            // StoryGraph CSV import and export
             item(key = "sync_actions") {
+                val lastImport = preferences.lastSyncTimestamp
                 Card(
                     shape = RoundedCornerShape(26.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -260,7 +257,23 @@ fun StoryGraphSyncScreen(
                         modifier = Modifier.padding(20.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text("Import & Export", style = MaterialTheme.typography.headlineSmall)
+                        Text("StoryGraph CSV", style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            text = if (lastImport > 0L) {
+                                "Last import: ${formatSyncDate(lastImport)}"
+                            } else {
+                                "No CSV imported yet"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (lastImport > 0L) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                        if (isImporting) {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
                         Button(
                             onClick = onImportCsvFile,
                             shape = CircleShape,
@@ -269,8 +282,6 @@ fun StoryGraphSyncScreen(
                                 .height(50.dp)
                                 .testTag("sync_import_file_button")
                         ) {
-                            Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
                             Text(stringResource(R.string.action_import_csv))
                         }
                         FilledTonalButton(
@@ -281,8 +292,6 @@ fun StoryGraphSyncScreen(
                                 .height(48.dp)
                                 .testTag("sync_paste_csv_button")
                         ) {
-                            Icon(Icons.Rounded.ContentPaste, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
                             Text(stringResource(R.string.action_paste_csv))
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
@@ -294,8 +303,6 @@ fun StoryGraphSyncScreen(
                                     .weight(1f)
                                     .testTag("sync_export_file_button")
                             ) {
-                                Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
                                 Text("Save CSV")
                             }
                             OutlinedButton(
@@ -306,95 +313,30 @@ fun StoryGraphSyncScreen(
                                     .weight(1f)
                                     .testTag("sync_share_csv_button")
                             ) {
-                                Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
                                 Text("Share")
                             }
                         }
-                    }
-                }
-            }
-
-            // Library folder sync (local folder)
-            item(key = "library_sync_card") {
-                Card(
-                    shape = RoundedCornerShape(26.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Icon(
-                                imageVector = Icons.Rounded.CloudUpload,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Text("Library Sync", style = MaterialTheme.typography.headlineSmall)
-                        }
-                        val targetLabel = if (localTreeUri.isNotBlank()) "Local folder selected" else "No local folder selected"
-                        Text(
-                            text = "$targetLabel. Books are saved as folio-library.json, and attached files are stored in Author/Series/Title folders.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        if (lastLibrarySync > 0L) {
-                            val formatted = remember(lastLibrarySync) {
-                                SimpleDateFormat("MMM d, yyyy · h:mm a", Locale.US).format(Date(lastLibrarySync))
-                            }
-                            Text(
-                                text = "Last library sync: $formatted",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        if (isSyncing) {
-                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                        }
-                        OutlinedButton(
-                            onClick = onPickLocalFolder,
-                            shape = CircleShape,
+                        TextButton(
+                            onClick = {
+                                runCatching {
+                                    val intent = Intent(
+                                        Intent.ACTION_VIEW,
+                                        Uri.parse("https://app.thestorygraph.com/user-export")
+                                    )
+                                    context.startActivity(intent)
+                                }
+                            },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .testTag("sync_pick_local_folder")
+                                .testTag("storygraph_export_web_button")
                         ) {
-                            Icon(Icons.Rounded.Folder, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Local folder", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                            Button(
-                                onClick = onPushLibrary,
-                                enabled = localTreeUri.isNotBlank() && !isSyncing,
-                                shape = CircleShape,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("sync_push_button")
-                            ) {
-                                Icon(Icons.Rounded.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Sync now")
-                            }
-                            FilledTonalButton(
-                                onClick = onPullLibrary,
-                                enabled = localTreeUri.isNotBlank() && !isSyncing,
-                                shape = CircleShape,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("sync_pull_button")
-                            ) {
-                                Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Restore")
-                            }
+                            Text(stringResource(R.string.action_storygraph_export_page))
                         }
                     }
                 }
             }
 
-            // Local Library Maintenance
+            // Local library info and clear action
             if (bookCount > 0) {
                 item(key = "maintenance_card") {
                     Card(
@@ -405,25 +347,20 @@ fun StoryGraphSyncScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(20.dp),
+                                .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Column {
-                                Text("Local Library", style = MaterialTheme.typography.titleMedium)
-                                Text(
-                                    text = "$bookCount books stored on device",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                            Text(
+                                text = "$bookCount books on this device",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                             TextButton(
                                 onClick = { showClearDialog = true },
                                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
                             ) {
-                                Icon(Icons.Rounded.DeleteSweep, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Clear")
+                                Text("Clear library")
                             }
                         }
                     }

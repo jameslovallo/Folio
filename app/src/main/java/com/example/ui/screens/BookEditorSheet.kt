@@ -386,7 +386,7 @@ private fun BookDetailContent(
                 ) {
                     Icon(Icons.Rounded.FindReplace, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Find Match", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("Fix Match", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 OutlinedButton(
                     onClick = onOpenEditSeries,
