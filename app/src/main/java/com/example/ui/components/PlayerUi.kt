@@ -3,6 +3,7 @@ package com.example.ui.components
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -225,6 +226,7 @@ fun FullPlayerOverlay(
     modifier: Modifier = Modifier
 ) {
     val safeDuration = durationMs.coerceAtLeast(1L)
+    var seeking by remember { mutableStateOf(false) }
     var dragging by remember { mutableStateOf(false) }
     var dragValue by remember { mutableStateOf(0f) }
     // Circle while paused, rounded square while playing.
@@ -292,21 +294,52 @@ fun FullPlayerOverlay(
             }
             Spacer(Modifier.weight(0.5f))
 
-            val sliderValue = if (dragging) dragValue else (positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
-            Slider(
-                value = sliderValue,
-                onValueChange = {
-                    dragging = true
-                    dragValue = it
-                },
-                onValueChangeFinished = {
-                    dragging = false
-                    onSeekTo((dragValue * safeDuration).toLong())
-                },
+            val progress = (positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+            // Collapsed bar until tapped; the tap opens the slider for seeking.
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("full_player_slider")
-            )
+                    .height(48.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                if (seeking) {
+                    val sliderValue = if (dragging) dragValue else progress
+                    Slider(
+                        value = sliderValue,
+                        onValueChange = {
+                            dragging = true
+                            dragValue = it
+                        },
+                        onValueChangeFinished = {
+                            dragging = false
+                            onSeekTo((dragValue * safeDuration).toLong())
+                            seeking = false
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("full_player_slider")
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClickLabel = "Seek") { seeking = true }
+                            .testTag("full_player_progress"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        LinearProgressIndicator(
+                            progress = { progress },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .clip(CircleShape),
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
+                            trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+                        )
+                    }
+                }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
