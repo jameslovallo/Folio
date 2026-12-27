@@ -11,10 +11,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -44,12 +47,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
@@ -57,6 +63,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.media3.cast.MediaRouteButton
 import androidx.media3.common.util.UnstableApi
@@ -91,89 +98,156 @@ fun MiniPlayerBar(
     onExpand: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        onClick = onExpand,
+    // Same explicit container color as the full player so the bar never
+    // changes tone between the restored player and the mini player.
+    val barColor = MaterialTheme.colorScheme.surfaceContainer
+    val scrimHeight = 76.dp
+    val shadowHeight = 20.dp
+    val startPadding = 14.dp
+    val endPadding = 8.dp
+    val topPadding = 12.dp
+    val bottomPadding = 12.dp
+    val coverGap = 12.dp
+    val coverWidth = 60.dp
+    val buttonSize = 48.dp
+    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+    val scrimBrush = Brush.verticalGradient(
+        colors = listOf(
+            Color.Transparent,
+            barColor.copy(alpha = 0.45f),
+            barColor.copy(alpha = 0.88f),
+            barColor
+        )
+    )
+    val shadowBrush = Brush.verticalGradient(
+        colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.20f))
+    )
+    // Same label format as the shelves: series · authors.
+    val metaLabel = authorLabel.ifBlank { subtitle }
+    val shelfLabel = buildAnnotatedString {
+        if (seriesTitle.isNotBlank()) {
+            withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) {
+                append(seriesTitle)
+            }
+        }
+        if (metaLabel.isNotBlank()) {
+            withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)) {
+                if (seriesTitle.isNotBlank()) append(" \u2022 ")
+                append(metaLabel)
+            }
+        }
+    }
+
+    Layout(
         modifier = modifier
             .fillMaxWidth()
             .testTag("mini_player_bar"),
-        shape = RectangleShape,
-        // Same explicit container color as the full player so the bar never
-        // changes tone between the restored player and the mini player.
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp
-    ) {
-        Column(modifier = Modifier.navigationBarsPadding()) {
-            Row(
+        content = {
+            // Layer 0: fade the shelves out above the bar and add a soft top shadow.
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                PlayerBookCover(
-                    title = coverTitle.ifBlank { title },
-                    author = coverAuthor,
-                    coverUrl = coverUrl,
-                    cornerRadius = 6.dp,
-                    // Same width as the play button, so the art is larger.
-                    modifier = Modifier.width(48.dp)
-                )
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 12.dp)
-                ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    // Same label format as the shelves: series · authors.
-                    val metaLabel = authorLabel.ifBlank { subtitle }
-                    val shelfLabel = buildAnnotatedString {
-                        if (seriesTitle.isNotBlank()) {
-                            withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) {
-                                append(seriesTitle)
-                            }
-                        }
-                        if (metaLabel.isNotBlank()) {
-                            withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)) {
-                                if (seriesTitle.isNotBlank()) append(" \u2022 ")
-                                append(metaLabel)
-                            }
-                        }
+                    .height(scrimHeight)
+                    .drawBehind {
+                        drawRect(brush = scrimBrush, size = size)
+                        val shadowPx = shadowHeight.toPx()
+                        drawRect(
+                            brush = shadowBrush,
+                            topLeft = Offset(0f, size.height - shadowPx),
+                            size = Size(size.width, shadowPx)
+                        )
                     }
-                    if (shelfLabel.isNotEmpty()) {
+            )
+            // Layer 1: opaque bar background and tap target.
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .drawBehind { drawRect(color = barColor) }
+                    .clickable(onClick = onExpand)
+            )
+            // Layer 2: larger book cover, bottom-aligned.
+            PlayerBookCover(
+                title = coverTitle.ifBlank { title },
+                author = coverAuthor,
+                coverUrl = coverUrl,
+                cornerRadius = 3.dp,
+                modifier = Modifier.width(coverWidth)
+            )
+            // Layer 3: text and play button row above a full-width progress bar.
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = shelfLabel,
-                            style = MaterialTheme.typography.labelLarge,
+                            text = title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        if (shelfLabel.isNotEmpty()) {
+                            Text(
+                                text = shelfLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
-                    // Progress indicator floats inside the text container, below the text.
-                    LinearProgressIndicator(
-                        progress = { progress.coerceIn(0f, 1f) },
+                    IconButton(
+                        onClick = onTogglePlay,
                         modifier = Modifier
-                            .padding(top = 8.dp)
-                            .fillMaxWidth()
-                            .height(3.dp)
-                            .clip(CircleShape),
-                        color = MaterialTheme.colorScheme.primary,
-                        trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)
-                    )
+                            .size(buttonSize)
+                            .testTag("mini_player_play")
+                    ) {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (isPlaying) "Pause" else "Play",
+                            modifier = Modifier.size(32.dp)
+                        )
+                    }
                 }
-                IconButton(onClick = onTogglePlay, modifier = Modifier.testTag("mini_player_play")) {
-                    Icon(
-                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (isPlaying) "Pause" else "Play",
-                        modifier = Modifier.size(32.dp)
-                    )
-                }
+                LinearProgressIndicator(
+                    progress = { progress.coerceIn(0f, 1f) },
+                    modifier = Modifier
+                        .padding(top = 8.dp)
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(CircleShape),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)
+                )
             }
+        }
+    ) { measurables, constraints ->
+        val width = constraints.maxWidth
+        val startPx = startPadding.roundToPx()
+        val endPx = endPadding.roundToPx()
+        val topPx = topPadding.roundToPx()
+        val bottomPx = bottomPadding.roundToPx()
+        val gapPx = coverGap.roundToPx()
+        val coverWidthPx = coverWidth.roundToPx()
+        val navPx = navBarBottom.roundToPx()
+        val scrimPx = scrimHeight.roundToPx()
+        val rightWidthPx = (width - startPx - coverWidthPx - gapPx - endPx).coerceAtLeast(0)
+
+        val cover = measurables[2].measure(Constraints.fixedWidth(coverWidthPx))
+        val content = measurables[3].measure(Constraints.fixedWidth(rightWidthPx))
+        val barContentHeight = topPx + content.height + bottomPx
+        val barHeight = barContentHeight + navPx
+        val scrim = measurables[0].measure(Constraints.fixed(width, scrimPx))
+        val bar = measurables[1].measure(Constraints.fixed(width, barHeight))
+
+        layout(width, scrimPx + barHeight) {
+            scrim.place(0, 0)
+            bar.place(0, scrimPx)
+            // The progress bar bottom and the cover bottom share this line.
+            val contentBottom = scrimPx + barContentHeight - bottomPx
+            cover.place(startPx, contentBottom - cover.height)
+            content.place(startPx + coverWidthPx + gapPx, contentBottom - content.height)
         }
     }
 }
