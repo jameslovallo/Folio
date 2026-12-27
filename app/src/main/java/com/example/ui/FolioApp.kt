@@ -7,8 +7,11 @@ import android.os.Bundle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -248,26 +251,6 @@ fun FolioApp(viewModel: FolioViewModel) {
         positionMs = controller.currentPosition.coerceAtLeast(0L)
     }
 
-    fun closePlayer() {
-        val controller = mediaController
-        val id = nowPlayingAttachmentId
-        if (controller != null && id != null) {
-            viewModel.updateAudioProgress(
-                id,
-                controller.currentPosition.coerceAtLeast(0L),
-                controller.duration.takeIf { it > 0L } ?: durationMs
-            )
-            controller.stop()
-            controller.clearMediaItems()
-        }
-        setVolumeBoost(false)
-        showFullPlayer = false
-        nowPlayingAttachmentId = null
-        isPlaying = false
-        positionMs = 0L
-        durationMs = 0L
-    }
-
     fun openAttachment(attachment: AttachmentEntity, resumeAudio: Boolean = false) {
         editorVisible = false
         editingBookId = null
@@ -493,6 +476,9 @@ fun FolioApp(viewModel: FolioViewModel) {
                     MiniPlayerBar(
                         title = currentAudioTitle,
                         subtitle = currentAudioSubtitle,
+                        coverTitle = currentAudioCoverTitle,
+                        coverAuthor = currentAudioCoverAuthor,
+                        coverUrl = currentAudioCoverUrl,
                         isPlaying = isPlaying,
                         progress = if (durationMs > 0L) positionMs.toFloat() / durationMs.toFloat() else 0f,
                         onTogglePlay = {
@@ -502,7 +488,6 @@ fun FolioApp(viewModel: FolioViewModel) {
                             }
                         },
                         onExpand = { showFullPlayer = true },
-                        onClose = { closePlayer() },
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .navigationBarsPadding()
@@ -512,8 +497,13 @@ fun FolioApp(viewModel: FolioViewModel) {
             }
         }
 
-        // Expanded full player
-        if (showFullPlayer && nowPlayingAttachmentId != null) {
+        // Expanded full player; slides up from the bottom
+        AnimatedVisibility(
+            visible = showFullPlayer && nowPlayingAttachmentId != null,
+            enter = slideInVertically(initialOffsetY = { height -> height }) + fadeIn(),
+            exit = slideOutVertically(targetOffsetY = { height -> height }) + fadeOut(),
+            modifier = Modifier.fillMaxSize()
+        ) {
             FullPlayerOverlay(
                 title = currentAudioTitle,
                 subtitle = currentAudioSubtitle,

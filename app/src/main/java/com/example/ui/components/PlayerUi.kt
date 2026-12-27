@@ -18,9 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.VolumeUp
@@ -69,14 +67,17 @@ fun formatPlayerTime(ms: Long): String {
 fun MiniPlayerBar(
     title: String,
     subtitle: String,
+    coverTitle: String,
+    coverAuthor: String,
+    coverUrl: String,
     isPlaying: Boolean,
     progress: Float,
     onTogglePlay: () -> Unit,
     onExpand: () -> Unit,
-    onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
+        onClick = onExpand,
         modifier = modifier
             .fillMaxWidth()
             .testTag("mini_player_bar"),
@@ -98,19 +99,20 @@ fun MiniPlayerBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                    .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = onTogglePlay, modifier = Modifier.testTag("mini_player_play")) {
-                    Icon(
-                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (isPlaying) "Pause" else "Play"
-                    )
-                }
+                BookCoverArt(
+                    title = coverTitle.ifBlank { title },
+                    author = coverAuthor,
+                    coverUrl = coverUrl,
+                    cornerRadius = 8.dp,
+                    modifier = Modifier.size(48.dp)
+                )
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(horizontal = 4.dp)
+                        .padding(horizontal = 12.dp)
                 ) {
                     Text(
                         text = title,
@@ -129,11 +131,11 @@ fun MiniPlayerBar(
                         )
                     }
                 }
-                IconButton(onClick = onExpand, modifier = Modifier.testTag("mini_player_expand")) {
-                    Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Expand player")
-                }
-                IconButton(onClick = onClose, modifier = Modifier.testTag("mini_player_close")) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Stop playback")
+                IconButton(onClick = onTogglePlay, modifier = Modifier.testTag("mini_player_play")) {
+                    Icon(
+                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = if (isPlaying) "Pause" else "Play"
+                    )
                 }
             }
         }
