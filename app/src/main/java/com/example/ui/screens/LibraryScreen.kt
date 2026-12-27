@@ -80,6 +80,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -973,6 +975,19 @@ private fun ScrollingBookshelf(
     val surfaceHighest = MaterialTheme.colorScheme.surfaceContainerHighest
     val surfaceLowest = MaterialTheme.colorScheme.surfaceContainerLowest
     val outlineSubtle = MaterialTheme.colorScheme.outlineVariant
+    // In dark theme the plank is lifted toward white so it does not get lost
+    // under the bright covers and plants.
+    val darkShelf = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val shelfTopColor =
+        if (darkShelf) lerp(shelfTint, Color.White, 0.45f) else shelfTint.copy(alpha = 0.58f)
+    val shelfBottomColor =
+        if (darkShelf) lerp(surfaceHigh, Color.White, 0.45f) else surfaceHigh
+    val shelfHighlightColor =
+        if (darkShelf) lerp(surfaceHighest, Color.White, 0.62f) else surfaceHighest.copy(alpha = 0.65f)
+    val shelfEdgeColor =
+        if (darkShelf) Color.Black.copy(alpha = 0.30f) else surfaceLowest.copy(alpha = 0.55f)
+    val shelfShadowColor =
+        if (darkShelf) Color.Black.copy(alpha = 0.45f) else outlineSubtle.copy(alpha = 0.28f)
     // One fixed shelf height for every shelf (2:3 book shape) so shelves
     // never move while a row scrolls past covers with other aspect ratios.
     val shelfBookHeight = coverWidth * 1.5f
@@ -1041,7 +1056,7 @@ private fun ScrollingBookshelf(
             drawRoundRect(
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        outlineSubtle.copy(alpha = 0.28f),
+                        shelfShadowColor,
                         Color.Transparent
                     ),
                     startY = plankHeight - 1.dp.toPx(),
@@ -1058,8 +1073,8 @@ private fun ScrollingBookshelf(
             drawRoundRect(
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        shelfTint.copy(alpha = 0.58f),
-                        surfaceHigh
+                        shelfTopColor,
+                        shelfBottomColor
                     ),
                     startY = 0f,
                     endY = plankHeight
@@ -1070,14 +1085,14 @@ private fun ScrollingBookshelf(
             )
 
             drawRoundRect(
-                color = surfaceHighest.copy(alpha = 0.65f),
+                color = shelfHighlightColor,
                 topLeft = Offset(1.dp.toPx(), plankHeight - 2.5.dp.toPx()),
                 size = Size((size.width - 2.dp.toPx()).coerceAtLeast(0f), 2.5.dp.toPx()),
                 cornerRadius = CornerRadius(radius, radius)
             )
 
             drawLine(
-                color = surfaceLowest.copy(alpha = 0.55f),
+                color = shelfEdgeColor,
                 start = Offset(radius, 0.8.dp.toPx()),
                 end = Offset(size.width - radius, 0.8.dp.toPx()),
                 strokeWidth = 1.dp.toPx()
