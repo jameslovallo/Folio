@@ -99,17 +99,19 @@ fun ShelfPlank(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
-            .height(16.dp)
+            .height(20.dp)
     ) {
-        // Taller canvas draws the shadow past the 16dp layout slot without
+        // Taller canvas draws the shadow past the 20dp layout slot without
         // changing spacing.
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .requiredHeight(28.dp)
+                .requiredHeight(32.dp)
                 .align(Alignment.TopStart)
         ) {
+            val plankTop = 4.dp.toPx()
             val plankHeight = 9.dp.toPx()
+            val plankBottom = plankTop + plankHeight
             val radius = 4.dp.toPx()
             val highlightHeight = 2.5.dp.toPx()
 
@@ -121,13 +123,13 @@ fun ShelfPlank(
                         shelfShadowColor,
                         Color.Transparent
                     ),
-                    startY = plankHeight,
+                    startY = plankBottom,
                     endY = size.height
                 ),
-                topLeft = Offset(8.dp.toPx(), plankHeight),
+                topLeft = Offset(8.dp.toPx(), plankBottom),
                 size = Size(
                     (size.width - 16.dp.toPx()).coerceAtLeast(0f),
-                    (size.height - plankHeight).coerceAtLeast(0f)
+                    (size.height - plankBottom).coerceAtLeast(0f)
                 )
             )
 
@@ -137,10 +139,10 @@ fun ShelfPlank(
                         shelfTopColor,
                         shelfBottomColor
                     ),
-                    startY = 0f,
-                    endY = plankHeight
+                    startY = plankTop,
+                    endY = plankBottom
                 ),
-                topLeft = Offset(0f, 0f),
+                topLeft = Offset(0f, plankTop),
                 size = Size(size.width, plankHeight),
                 cornerRadius = CornerRadius(radius, radius)
             )
@@ -151,9 +153,9 @@ fun ShelfPlank(
                 addRoundRect(
                     RoundRect(
                         left = 0f,
-                        top = 0f,
+                        top = plankTop,
                         right = size.width,
-                        bottom = plankHeight,
+                        bottom = plankBottom,
                         cornerRadius = CornerRadius(radius, radius)
                     )
                 )
@@ -162,7 +164,7 @@ fun ShelfPlank(
                 // Top band with rounded top corners and square bottom corners.
                 drawRect(
                     color = shelfHighlightColor,
-                    topLeft = Offset.Zero,
+                    topLeft = Offset(0f, plankTop),
                     size = Size(size.width, highlightHeight)
                 )
             }
@@ -171,8 +173,8 @@ fun ShelfPlank(
             if (!darkShelf) {
                 drawLine(
                     color = shelfEdgeColor,
-                    start = Offset(radius, 0.8.dp.toPx()),
-                    end = Offset(size.width - radius, 0.8.dp.toPx()),
+                    start = Offset(radius, plankTop + 0.8.dp.toPx()),
+                    end = Offset(size.width - radius, plankTop + 0.8.dp.toPx()),
                     strokeWidth = 1.dp.toPx()
                 )
             }
