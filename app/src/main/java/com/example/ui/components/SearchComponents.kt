@@ -346,12 +346,10 @@ fun SearchBookPreviewSheet(
             if (isLoadingDescription) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             } else if (description.isNotBlank()) {
-                Text(
+                MarkdownText(
                     text = description,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 8,
-                    overflow = TextOverflow.Ellipsis
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 

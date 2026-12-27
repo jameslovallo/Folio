@@ -25,6 +25,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AttachFile
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -33,6 +35,8 @@ import androidx.compose.material.icons.rounded.FindReplace
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -73,6 +77,7 @@ import com.example.data.model.ReadStatus
 import com.example.data.model.SearchBookResult
 import com.example.ui.SearchUiState
 import com.example.ui.components.BookCoverArt
+import com.example.ui.components.MarkdownText
 
 private enum class BookSheetMode {
     DETAIL,
@@ -124,6 +129,7 @@ fun BookEditorSheet(
                     onDismiss = onDismiss,
                     onLookupSeries = onLookupSeries,
                     onLookupDescription = onLookupDescription,
+                    onStatusChange = { status -> onStatusChange(initialBook, status) },
                     onOpenFindMatch = {
                         onSearchMatchCandidates(
                             listOf(initialBook.title, initialBook.primaryAuthor.takeIf { it != "Unknown Author" }.orEmpty())
@@ -186,6 +192,7 @@ private fun BookDetailContent(
     onOpenBookFiles: () -> Unit,
     onLookupSeries: (BookEntity, (String, String) -> Unit) -> Unit,
     onLookupDescription: (BookEntity, () -> Unit) -> Unit,
+    onStatusChange: (ReadStatus) -> Unit,
     onExploreAuthor: (String) -> Unit,
     onExploreSeries: (String, String, String) -> Unit,
     onDelete: (() -> Unit)?
@@ -343,6 +350,35 @@ private fun BookDetailContent(
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.Top
         ) {
+            var statusMenuExpanded by remember { mutableStateOf(false) }
+            val currentStatus = book.statusEnum
+            Box {
+                DetailToolbarButton(
+                    icon = when (currentStatus) {
+                        ReadStatus.CURRENTLY_READING -> Icons.Rounded.AutoStories
+                        ReadStatus.READ -> Icons.Rounded.CheckCircle
+                        ReadStatus.TO_READ -> Icons.Rounded.Bookmark
+                        ReadStatus.DNF -> Icons.Rounded.Close
+                    },
+                    label = currentStatus.label,
+                    onClick = { statusMenuExpanded = true },
+                    modifier = Modifier.testTag("detail_status_button")
+                )
+                DropdownMenu(
+                    expanded = statusMenuExpanded,
+                    onDismissRequest = { statusMenuExpanded = false }
+                ) {
+                    ReadStatus.entries.forEach { option ->
+                        DropdownMenuItem(
+                            text = { Text(option.label) },
+                            onClick = {
+                                statusMenuExpanded = false
+                                onStatusChange(option)
+                            }
+                        )
+                    }
+                }
+            }
             DetailToolbarButton(
                 icon = Icons.Rounded.FindReplace,
                 label = "Fix Match",
@@ -370,10 +406,11 @@ private fun BookDetailContent(
 
         // Description
         if (book.description.isNotBlank()) {
-            Text(
+            MarkdownText(
                 text = book.description,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth()
             )
         } else if (isLoadingDescription) {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
