@@ -182,7 +182,7 @@ fun FolioApp(viewModel: FolioViewModel) {
         )
     }
 
-    fun startAudio(attachment: AttachmentEntity) {
+    fun startAudio(attachment: AttachmentEntity, autoPlay: Boolean = true) {
         val controller = mediaController
         val file = viewModel.attachmentFile(attachment)
         if (controller == null || !file.exists()) {
@@ -221,7 +221,7 @@ fun FolioApp(viewModel: FolioViewModel) {
         }
         controller.setMediaItems(items, startIndex, startTrack.positionMs.coerceAtLeast(0L))
         controller.prepare()
-        controller.play()
+        if (autoPlay) controller.play()
         currentAudioTitle = title
         currentAudioSubtitle = subtitle
         currentAudioCoverTitle = title
@@ -264,12 +264,12 @@ fun FolioApp(viewModel: FolioViewModel) {
         positionMs = controller.currentPosition.coerceAtLeast(0L)
     }
 
-    fun openAttachment(attachment: AttachmentEntity, resumeAudio: Boolean = false) {
+    fun openAttachment(attachment: AttachmentEntity, resumeAudio: Boolean = false, autoPlay: Boolean = true) {
         editorVisible = false
         editingBookId = null
         if (attachment.isAudio) {
             val target = if (resumeAudio) resumeAudioAttachment(attachment.bookId) ?: attachment else attachment
-            startAudio(target)
+            startAudio(target, autoPlay)
         } else {
             val book = libraryState.allBooks.find { it.id == attachment.bookId }
             val title = book?.title ?: attachment.displayName
@@ -294,7 +294,8 @@ fun FolioApp(viewModel: FolioViewModel) {
         val attachment = restoreAttachment ?: return@LaunchedEffect
         if (attachment.isAudio && mediaController == null) return@LaunchedEffect
         viewModel.consumeRestoreAttachment()
-        openAttachment(attachment, resumeAudio = true)
+        // Restore the player paused at the saved position; do not start playback.
+        openAttachment(attachment, resumeAudio = true, autoPlay = false)
     }
 
     // Zero-permission SAF launchers for StoryGraph CSV import & export

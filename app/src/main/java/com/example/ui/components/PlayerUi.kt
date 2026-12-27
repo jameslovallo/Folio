@@ -25,6 +25,7 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -83,9 +84,9 @@ fun MiniPlayerBar(
             .fillMaxWidth()
             .testTag("mini_player_bar"),
         shape = RectangleShape,
-        color = MaterialTheme.colorScheme.primaryContainer,
-        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-        tonalElevation = 3.dp,
+        color = NavigationBarDefaults.containerColor,
+        contentColor = NavigationBarDefaults.contentColor,
+        tonalElevation = NavigationBarDefaults.Elevation,
         shadowElevation = 0.dp
     ) {
         Column(modifier = Modifier.navigationBarsPadding()) {
@@ -118,7 +119,7 @@ fun MiniPlayerBar(
                         Text(
                             text = subtitle,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f),
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -132,7 +133,7 @@ fun MiniPlayerBar(
                             .height(3.dp)
                             .clip(CircleShape),
                         color = MaterialTheme.colorScheme.primary,
-                        trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.18f)
+                        trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)
                     )
                 }
                 IconButton(onClick = onTogglePlay, modifier = Modifier.testTag("mini_player_play")) {
