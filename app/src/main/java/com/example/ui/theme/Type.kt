@@ -8,6 +8,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
 
+val AliceFontFamily = FontFamily(
+    Font(R.font.alice, FontWeight.Normal)
+)
+
 val FrauncesFontFamily = FontFamily(
     Font(R.font.fraunces, FontWeight.Normal),
     Font(R.font.fraunces, FontWeight.Medium),
@@ -24,48 +28,48 @@ val PlusJakartaSansFontFamily = FontFamily(
 
 val FolioTypography = Typography(
     displayLarge = TextStyle(
-        fontFamily = FrauncesFontFamily,
-        fontWeight = FontWeight.SemiBold,
+        fontFamily = AliceFontFamily,
+        fontWeight = FontWeight.Normal,
         fontSize = 44.sp,
         lineHeight = 50.sp,
         letterSpacing = (-1.0).sp
     ),
     displayMedium = TextStyle(
-        fontFamily = FrauncesFontFamily,
-        fontWeight = FontWeight.SemiBold,
+        fontFamily = AliceFontFamily,
+        fontWeight = FontWeight.Normal,
         fontSize = 36.sp,
         lineHeight = 42.sp,
         letterSpacing = (-0.5).sp
     ),
     displaySmall = TextStyle(
-        fontFamily = FrauncesFontFamily,
-        fontWeight = FontWeight.SemiBold,
+        fontFamily = AliceFontFamily,
+        fontWeight = FontWeight.Normal,
         fontSize = 30.sp,
         lineHeight = 36.sp,
         letterSpacing = (-0.25).sp
     ),
     headlineLarge = TextStyle(
-        fontFamily = FrauncesFontFamily,
-        fontWeight = FontWeight.SemiBold,
+        fontFamily = AliceFontFamily,
+        fontWeight = FontWeight.Normal,
         fontSize = 28.sp,
         lineHeight = 34.sp,
         letterSpacing = (-0.25).sp
     ),
     headlineMedium = TextStyle(
-        fontFamily = FrauncesFontFamily,
-        fontWeight = FontWeight.SemiBold,
+        fontFamily = AliceFontFamily,
+        fontWeight = FontWeight.Normal,
         fontSize = 24.sp,
         lineHeight = 30.sp
     ),
     headlineSmall = TextStyle(
-        fontFamily = FrauncesFontFamily,
-        fontWeight = FontWeight.SemiBold,
+        fontFamily = AliceFontFamily,
+        fontWeight = FontWeight.Normal,
         fontSize = 20.sp,
         lineHeight = 26.sp
     ),
     titleLarge = TextStyle(
-        fontFamily = FrauncesFontFamily,
-        fontWeight = FontWeight.SemiBold,
+        fontFamily = AliceFontFamily,
+        fontWeight = FontWeight.Normal,
         fontSize = 19.sp,
         lineHeight = 25.sp
     ),

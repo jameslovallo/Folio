@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.media3.cast.MediaRouteButton
 import androidx.media3.common.util.UnstableApi
 import com.example.R
+import com.example.ui.theme.AliceFontFamily
 import kotlinx.coroutines.delay
 import java.util.Locale
 
@@ -170,8 +171,10 @@ fun MiniPlayerBar(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = title,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = AliceFontFamily,
+                                fontWeight = FontWeight.Normal
+                            ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
