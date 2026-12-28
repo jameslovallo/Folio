@@ -1,11 +1,11 @@
 package com.example.ui.components
 
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,6 +37,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -55,6 +57,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -294,7 +297,7 @@ private fun SkipButton(
     }
 }
 
-@OptIn(UnstableApi::class)
+@OptIn(UnstableApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun FullPlayerOverlay(
     title: String,
@@ -392,60 +395,111 @@ fun FullPlayerOverlay(
             Spacer(Modifier.weight(0.5f))
 
             val progress = (positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
-            // Read-only bar until tapped; the tap opens the slider for seeking
-            // and it returns to read-only after 3 seconds without input.
+            val sliderValue = if (dragging) dragValue else progress
+            val sliderInteractionSource = remember { MutableInteractionSource() }
+            val activeTrackColor = MaterialTheme.colorScheme.primary
+            val inactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)
+            val trackHeight by animateDpAsState(
+                targetValue = if (seeking) 16.dp else 4.dp,
+                animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
+                label = "seek_track_height"
+            )
+            val thumbGap by animateDpAsState(
+                targetValue = if (seeking) 6.dp else 0.dp,
+                animationSpec = spring(dampingRatio = 0.8f, stiffness = 420f),
+                label = "seek_thumb_gap"
+            )
+            val trackInsideCorner by animateDpAsState(
+                targetValue = if (seeking) 2.dp else 0.dp,
+                animationSpec = spring(dampingRatio = 0.8f, stiffness = 420f),
+                label = "seek_track_inside_corner"
+            )
+            val thumbProgress by animateFloatAsState(
+                targetValue = if (seeking) 1f else 0f,
+                animationSpec = spring(dampingRatio = 0.75f, stiffness = 420f),
+                label = "seek_thumb_visibility"
+            )
+            val sliderColors = SliderDefaults.colors(
+                thumbColor = activeTrackColor,
+                activeTrackColor = activeTrackColor,
+                inactiveTrackColor = inactiveTrackColor
+            )
+            // Single Material 3 Slider kept mounted across both states so its
+            // track height, gap, stop indicator, and thumb smoothly morph
+            // between the read-only bar and interactive scrubber.
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Crossfade(
-                    targetState = seeking,
-                    animationSpec = tween(durationMillis = 220),
-                    label = "seek_mode"
-                ) { editing ->
-                    if (editing) {
-                        val sliderValue = if (dragging) dragValue else progress
-                        Slider(
-                            value = sliderValue,
-                            onValueChange = {
-                                dragging = true
-                                dragValue = it
-                                inputTick++
-                            },
-                            onValueChangeFinished = {
-                                dragging = false
-                                onSeekTo((dragValue * safeDuration).toLong())
-                                inputTick++
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("full_player_slider")
-                        )
-                    } else {
+                Slider(
+                    value = sliderValue,
+                    onValueChange = {
+                        dragging = true
+                        dragValue = it
+                        inputTick++
+                    },
+                    onValueChangeFinished = {
+                        dragging = false
+                        onSeekTo((dragValue * safeDuration).toLong())
+                        inputTick++
+                    },
+                    interactionSource = sliderInteractionSource,
+                    colors = sliderColors,
+                    thumb = {
                         Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable(onClickLabel = "Seek") {
-                                    seeking = true
-                                    inputTick++
-                                }
-                                .testTag("full_player_progress"),
-                            contentAlignment = Alignment.Center
+                            modifier = Modifier.graphicsLayer {
+                                val clamped = thumbProgress.coerceIn(0f, 1f)
+                                scaleX = clamped
+                                scaleY = clamped
+                                alpha = clamped
+                            }
                         ) {
-                            LinearProgressIndicator(
-                                progress = { progress },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(4.dp)
-                                    .clip(CircleShape),
-                                color = MaterialTheme.colorScheme.primary,
-                                trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)
+                            SliderDefaults.Thumb(
+                                interactionSource = sliderInteractionSource,
+                                colors = sliderColors
                             )
                         }
-                    }
+                    },
+                    track = { sliderState ->
+                        SliderDefaults.Track(
+                            sliderState = sliderState,
+                            colors = sliderColors,
+                            thumbTrackGapSize = thumbGap,
+                            trackInsideCornerSize = trackInsideCorner,
+                            drawStopIndicator = { offset ->
+                                val stopAlpha = thumbProgress.coerceIn(0f, 1f)
+                                if (stopAlpha > 0.01f) {
+                                    drawCircle(
+                                        color = activeTrackColor.copy(alpha = stopAlpha),
+                                        radius = 2.dp.toPx(),
+                                        center = offset
+                                    )
+                                }
+                            },
+                            modifier = Modifier.height(trackHeight)
+                        )
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("full_player_slider")
+                )
+                if (!seeking) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClickLabel = "Seek"
+                            ) {
+                                seeking = true
+                                inputTick++
+                            }
+                            .testTag("full_player_progress")
+                    )
                 }
             }
             Row(

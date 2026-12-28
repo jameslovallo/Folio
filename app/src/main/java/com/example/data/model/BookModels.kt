@@ -140,8 +140,14 @@ data class BookEntity(
     val series: String = "",
     val seriesId: String = "",
     val seriesOrder: Double? = null,
+    val readerServiceName: String = "",
+    val readerServiceFormat: String = "",
+    val readerServiceUrl: String = "",
     val updatedAt: Long = System.currentTimeMillis()
 ) {
+    val hasReaderService: Boolean
+        get() = readerServiceName.isNotBlank() && readerServiceUrl.isNotBlank()
+
     val statusEnum: ReadStatus get() = ReadStatus.fromCsv(readStatus)
     val formatEnum: BookFormat get() = BookFormat.fromCsv(format)
     val paceEnum: BookPace? get() = BookPace.fromCsv(pace)

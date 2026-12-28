@@ -28,13 +28,18 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,6 +55,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.local.CsvFormat
 import com.example.data.local.UserPreferences
 import com.example.data.model.CsvImportResult
 import java.text.SimpleDateFormat
@@ -60,6 +66,7 @@ import kotlin.math.roundToInt
 private fun formatSyncDate(timestamp: Long): String =
     SimpleDateFormat("MMM d, yyyy · h:mm a", Locale.US).format(Date(timestamp))
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StoryGraphSyncScreen(
     bookCount: Int,
@@ -67,9 +74,10 @@ fun StoryGraphSyncScreen(
     lastImportResult: CsvImportResult?,
     preferences: UserPreferences,
     onImportCsvFile: () -> Unit,
+    onImportGoodreadsCsv: () -> Unit,
     onPasteCsvImport: (String) -> Unit,
-    onExportCsvFile: () -> Unit,
-    onShareCsv: () -> Unit,
+    onExportCsvFile: (CsvFormat) -> Unit,
+    onShareCsv: (CsvFormat) -> Unit,
     onDismissImportResult: () -> Unit,
     localTreeUri: String,
     lastLibrarySync: Long,
@@ -87,6 +95,7 @@ fun StoryGraphSyncScreen(
     var showPasteDialog by remember { mutableStateOf(false) }
     var showClearDialog by remember { mutableStateOf(false) }
     var pastedCsv by remember { mutableStateOf("") }
+    var exportFormat by remember { mutableStateOf(CsvFormat.STORYGRAPH) }
 
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -268,7 +277,7 @@ fun StoryGraphSyncScreen(
                 }
             }
 
-            // StoryGraph CSV import and export
+            // StoryGraph & Goodreads CSV import and export
             item(key = "sync_actions") {
                 val lastImport = preferences.lastSyncTimestamp
                 Card(
@@ -280,7 +289,7 @@ fun StoryGraphSyncScreen(
                         modifier = Modifier.padding(20.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text("StoryGraph CSV", style = MaterialTheme.typography.titleLarge)
+                        Text("Import & Export", style = MaterialTheme.typography.titleLarge)
                         Text(
                             text = if (lastImport > 0L) {
                                 "Last import: ${formatSyncDate(lastImport)}"
@@ -308,18 +317,56 @@ fun StoryGraphSyncScreen(
                             Text(stringResource(R.string.action_import_csv))
                         }
                         FilledTonalButton(
-                            onClick = { showPasteDialog = true },
+                            onClick = onImportGoodreadsCsv,
                             shape = CircleShape,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
+                                .testTag("sync_import_goodreads_button")
+                        ) {
+                            Text(stringResource(R.string.action_import_goodreads))
+                        }
+                        TextButton(
+                            onClick = { showPasteDialog = true },
+                            modifier = Modifier
+                                .fillMaxWidth()
                                 .testTag("sync_paste_csv_button")
                         ) {
                             Text(stringResource(R.string.action_paste_csv))
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                            modifier = Modifier.padding(vertical = 4.dp)
+                        )
+                        Text(
+                            text = "Export Library",
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        SingleChoiceSegmentedButtonRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("sync_export_format_selector")
+                        ) {
+                            CsvFormat.entries.forEachIndexed { index, format ->
+                                SegmentedButton(
+                                    selected = exportFormat == format,
+                                    onClick = { exportFormat = format },
+                                    shape = SegmentedButtonDefaults.itemShape(
+                                        index = index,
+                                        count = CsvFormat.entries.size
+                                    ),
+                                    modifier = Modifier.testTag("export_format_${format.name.lowercase()}")
+                                ) {
+                                    Text(format.label)
+                                }
+                            }
+                        }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
                             OutlinedButton(
-                                onClick = onExportCsvFile,
+                                onClick = { onExportCsvFile(exportFormat) },
                                 enabled = bookCount > 0,
                                 shape = CircleShape,
                                 modifier = Modifier
@@ -329,7 +376,7 @@ fun StoryGraphSyncScreen(
                                 Text("Save CSV")
                             }
                             OutlinedButton(
-                                onClick = onShareCsv,
+                                onClick = { onShareCsv(exportFormat) },
                                 enabled = bookCount > 0,
                                 shape = CircleShape,
                                 modifier = Modifier
@@ -395,12 +442,12 @@ fun StoryGraphSyncScreen(
     if (showPasteDialog) {
         AlertDialog(
             onDismissRequest = { showPasteDialog = false },
-            title = { Text("Paste StoryGraph CSV") },
+            title = { Text("Paste StoryGraph or Goodreads CSV") },
             text = {
                 OutlinedTextField(
                     value = pastedCsv,
                     onValueChange = { pastedCsv = it },
-                    placeholder = { Text("Title,Authors,Contributors,ISBN/UID,…") },
+                    placeholder = { Text("Paste CSV header and rows…") },
                     minLines = 5,
                     maxLines = 10,
                     shape = RoundedCornerShape(16.dp),

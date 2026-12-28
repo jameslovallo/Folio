@@ -36,14 +36,7 @@ class MainActivity : ComponentActivity() {
         com.example.data.FolioHttpCache.install(applicationContext)
         com.example.data.FolioImageLoader.install(applicationContext)
 
-        val database = FolioDatabase.getInstance(applicationContext)
-        val preferencesRepo = PreferencesRepository(applicationContext)
-        val repository = FolioRepository(
-            bookDao = database.bookDao(),
-            preferencesRepository = preferencesRepo,
-            attachmentDao = database.attachmentDao(),
-            appContext = applicationContext
-        )
+        val repository = (application as FolioApplication).repository
 
         setContent {
             val folioViewModel: FolioViewModel = viewModel(

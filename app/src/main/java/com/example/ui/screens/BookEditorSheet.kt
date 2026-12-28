@@ -1,6 +1,9 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,14 +27,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AttachFile
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FindReplace
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -43,11 +47,10 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -56,6 +59,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -64,21 +68,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.R
 import com.example.data.model.AttachmentEntity
 import com.example.data.model.BookEntity
 import com.example.data.model.ReadStatus
 import com.example.data.model.SearchBookResult
+import com.example.data.remote.ReadingServiceOption
+import com.example.data.remote.ServiceFormat
+import com.example.ui.ReadingServicesUiState
 import com.example.ui.SearchUiState
 import com.example.ui.components.BookCoverArt
 import com.example.ui.components.MarkdownText
+import com.example.ui.components.ModalFixedFooter
 import com.example.ui.components.ShelfPlank
 import kotlin.math.roundToInt
 
@@ -86,7 +93,8 @@ private enum class BookSheetMode {
     DETAIL,
     FIND_MATCH,
     EDIT_SERIES,
-    BOOK_FILES
+    BOOK_FILES,
+    WHERE_TO_READ
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -97,6 +105,7 @@ fun BookEditorSheet(
     isAttachingFiles: Boolean,
     attachProgress: Float?,
     matchSearchState: SearchUiState,
+    readingServicesState: ReadingServicesUiState,
     onDismiss: () -> Unit,
     onStatusChange: (BookEntity, ReadStatus) -> Unit,
     onProgressChange: (BookEntity, Int) -> Unit,
@@ -112,6 +121,10 @@ fun BookEditorSheet(
     onAttachFiles: (BookEntity) -> Unit,
     onRemoveAttachment: (AttachmentEntity) -> Unit,
     onOpenAttachment: (AttachmentEntity) -> Unit,
+    onLoadReadingServices: (BookEntity) -> Unit,
+    onConnectReaderService: (BookEntity, ReadingServiceOption) -> Unit,
+    onClearReaderService: (BookEntity) -> Unit,
+    onOpenReaderLink: (String) -> Unit,
     onDelete: ((BookEntity) -> Unit)?,
     restrictedActions: Boolean = false
 ) {
@@ -125,14 +138,13 @@ fun BookEditorSheet(
     ) {
         if (initialBook == null) {
             QuickAddBookContent(
-                onDismiss = onDismiss,
                 onAdd = onAddManualBook
             )
         } else {
             when (mode) {
                 BookSheetMode.DETAIL -> BookDetailContent(
                     book = initialBook,
-                    onDismiss = onDismiss,
+                    attachments = attachments,
                     onLookupSeries = onLookupSeries,
                     onLookupDescription = onLookupDescription,
                     onStatusChange = { status -> onStatusChange(initialBook, status) },
@@ -145,6 +157,12 @@ fun BookEditorSheet(
                         mode = BookSheetMode.FIND_MATCH
                     },
                     onOpenBookFiles = { mode = BookSheetMode.BOOK_FILES },
+                    onOpenAttachment = onOpenAttachment,
+                    onOpenWhereToRead = {
+                        onLoadReadingServices(initialBook)
+                        mode = BookSheetMode.WHERE_TO_READ
+                    },
+                    onOpenReaderLink = onOpenReaderLink,
                     onExploreAuthor = onExploreAuthor,
                     onExploreSeries = onExploreSeries,
                     onDelete = onDelete?.let { deleteFn -> { deleteFn(initialBook) } },
@@ -159,8 +177,22 @@ fun BookEditorSheet(
                     onAttachFiles = { onAttachFiles(initialBook) },
                     onRemoveAttachment = onRemoveAttachment,
                     onOpenAttachment = onOpenAttachment,
+                    onBack = { mode = BookSheetMode.DETAIL }
+                )
+
+                BookSheetMode.WHERE_TO_READ -> WhereToReadContent(
+                    book = initialBook,
+                    state = readingServicesState,
                     onBack = { mode = BookSheetMode.DETAIL },
-                    onDismiss = onDismiss
+                    onSelectService = { option ->
+                        onConnectReaderService(initialBook, option)
+                        onOpenReaderLink(option.url)
+                        mode = BookSheetMode.DETAIL
+                    },
+                    onClearService = {
+                        onClearReaderService(initialBook)
+                        mode = BookSheetMode.DETAIL
+                    }
                 )
 
                 BookSheetMode.FIND_MATCH -> FindMatchContent(
@@ -170,7 +202,6 @@ fun BookEditorSheet(
                         onClearMatchSearch()
                         mode = BookSheetMode.DETAIL
                     },
-                    onDismiss = onDismiss,
                     onSearch = onSearchMatchCandidates,
                     onPickMatch = { match ->
                         onApplyMatch(initialBook, match)
@@ -182,7 +213,6 @@ fun BookEditorSheet(
                 BookSheetMode.EDIT_SERIES -> EditSeriesContent(
                     book = initialBook,
                     onBack = { mode = BookSheetMode.DETAIL },
-                    onDismiss = onDismiss,
                     onSave = { seriesName, seriesOrder ->
                         onSaveSeriesManual(initialBook, seriesName, seriesOrder)
                         mode = BookSheetMode.DETAIL
@@ -196,9 +226,12 @@ fun BookEditorSheet(
 @Composable
 private fun BookDetailContent(
     book: BookEntity,
-    onDismiss: () -> Unit,
+    attachments: List<AttachmentEntity>,
     onOpenFindMatch: () -> Unit,
     onOpenBookFiles: () -> Unit,
+    onOpenAttachment: (AttachmentEntity) -> Unit,
+    onOpenWhereToRead: () -> Unit,
+    onOpenReaderLink: (String) -> Unit,
     onLookupSeries: (BookEntity, (String, String) -> Unit) -> Unit,
     onLookupDescription: (BookEntity, () -> Unit) -> Unit,
     onStatusChange: (ReadStatus) -> Unit,
@@ -244,122 +277,120 @@ private fun BookDetailContent(
         if (n % 1.0 == 0.0) "#${n.toInt()}" else "#$n"
     }.orEmpty()
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .navigationBarsPadding()
-            .padding(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        // Header: cover on the left, text beside it, bottom aligned with space above the shelf.
-        Box(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Row(
+    var footerHeightPx by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    val footerHeightDp = with(density) { footerHeightPx.toDp() }
+    val primaryAttachment = remember(attachments) {
+        attachments.firstOrNull {
+            it.isAudio && it.positionMs > 0L && (it.durationMs <= 0L || it.positionMs < it.durationMs)
+        } ?: attachments.firstOrNull()
+    }
+    val initialFooterEstimate = if (primaryAttachment == null && book.hasReaderService) 144.dp else 104.dp
+
+    Box(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = if (footerHeightPx > 0) footerHeightDp + 12.dp else initialFooterEstimate),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            // Header: cover on the left, text beside it, bottom aligned with space above the shelf.
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 26.dp, end = 24.dp),
+                verticalAlignment = Alignment.Bottom
+            ) {
+                BookCoverArt(
+                    title = book.title,
+                    author = book.primaryAuthor,
+                    coverUrl = book.effectiveCoverUrl,
+                    cornerRadius = 3.dp,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 26.dp, end = 24.dp),
-                    verticalAlignment = Alignment.Bottom
-                ) {
-                    BookCoverArt(
-                        title = book.title,
-                        author = book.primaryAuthor,
-                        coverUrl = book.effectiveCoverUrl,
-                        cornerRadius = 3.dp,
-                        modifier = Modifier
-                            .width(shelfCoverWidth)
-                            .clip(RoundedCornerShape(3.dp))
-                            .then(
-                                if (restrictedActions) {
-                                    Modifier
-                                } else {
-                                    Modifier
-                                        .clickable(onClick = onOpenFindMatch)
-                                        .testTag("detail_cover_button")
-                                }
-                            )
-                    )
-                    Spacer(Modifier.width(16.dp))
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(bottom = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = book.title,
-                            style = MaterialTheme.typography.headlineSmall,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(end = 28.dp)
+                        .width(shelfCoverWidth)
+                        .clip(RoundedCornerShape(3.dp))
+                        .then(
+                            if (restrictedActions) {
+                                Modifier
+                            } else {
+                                Modifier
+                                    .clickable(onClick = onOpenFindMatch)
+                                    .testTag("detail_cover_button")
+                            }
                         )
-                        val hasSeries = effectiveSeries.isNotBlank()
-                        val hasOrder = orderText.isNotEmpty()
-                        val hasPages = book.pageCount > 0
-                        val seriesLine = buildList {
-                            if (hasSeries) add(effectiveSeries)
-                            if (hasOrder) add(orderText)
-                        }.joinToString(" ")
-                        if (seriesLine.isNotEmpty()) {
-                            Text(
-                                text = seriesLine,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = if (hasSeries) {
-                                    Modifier
-                                        .clickable { onExploreSeries(effectiveSeries, effectiveSeriesId, book.primaryAuthor) }
-                                        .testTag("detail_series_button")
-                                } else {
-                                    Modifier
-                                }
-                            )
-                        } else if (isResolvingSeries) {
-                            LinearProgressIndicator(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 4.dp)
-                            )
-                        }
-                        if (authorLine.isNotBlank()) {
-                            Text(
-                                text = authorLine,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = metaColor,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = if (canSearchAuthor) {
-                                    Modifier
-                                        .clickable { onExploreAuthor(book.primaryAuthor) }
-                                        .testTag("detail_author_button")
-                                } else {
-                                    Modifier
-                                }
-                            )
-                        }
-                        if (hasPages) {
-                            Text(
-                                text = "${book.pageCount} pages",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = metaColor,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                )
+                Spacer(Modifier.width(16.dp))
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(bottom = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = book.title,
+                        style = MaterialTheme.typography.headlineSmall,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    val hasSeries = effectiveSeries.isNotBlank()
+                    val hasOrder = orderText.isNotEmpty()
+                    val hasPages = book.pageCount > 0
+                    val seriesLine = buildList {
+                        if (hasSeries) add(effectiveSeries)
+                        if (hasOrder) add(orderText)
+                    }.joinToString(" ")
+                    if (seriesLine.isNotEmpty()) {
+                        Text(
+                            text = seriesLine,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = if (hasSeries) {
+                                Modifier
+                                    .clickable { onExploreSeries(effectiveSeries, effectiveSeriesId, book.primaryAuthor) }
+                                    .testTag("detail_series_button")
+                            } else {
+                                Modifier
+                            }
+                        )
+                    } else if (isResolvingSeries) {
+                        LinearProgressIndicator(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp)
+                        )
+                    }
+                    if (authorLine.isNotBlank()) {
+                        Text(
+                            text = authorLine,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = metaColor,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = if (canSearchAuthor) {
+                                Modifier
+                                    .clickable { onExploreAuthor(book.primaryAuthor) }
+                                    .testTag("detail_author_button")
+                            } else {
+                                Modifier
+                            }
+                        )
+                    }
+                    if (hasPages) {
+                        Text(
+                            text = "${book.pageCount} pages",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = metaColor,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
-                ShelfPlank()
             }
-            IconButton(
-                onClick = onDismiss,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(end = 20.dp)
-                    .testTag("detail_close_button")
-            ) {
-                Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.cd_close))
-            }
+            ShelfPlank()
         }
 
         // Stacked icon + label buttons below the shelf.
@@ -453,6 +484,355 @@ private fun BookDetailContent(
                 modifier = Modifier.padding(horizontal = 20.dp)
             )
         }
+        }
+
+        ModalFixedFooter(
+            onHeightChanged = { footerHeightPx = it },
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
+            when {
+                primaryAttachment != null -> {
+                    val isAudio = primaryAttachment.isAudio
+                    Button(
+                        onClick = { onOpenAttachment(primaryAttachment) },
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .testTag("detail_open_local_button")
+                    ) {
+                        Icon(
+                            imageVector = if (isAudio) Icons.Rounded.Headphones else Icons.AutoMirrored.Rounded.MenuBook,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (isAudio) "Listen in Folio" else "Read in Folio",
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                book.hasReaderService -> {
+                    val isAudio = book.readerServiceFormat.equals("Audiobook", ignoreCase = true)
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Button(
+                            onClick = { onOpenReaderLink(book.readerServiceUrl) },
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp)
+                                .testTag("detail_open_service_button")
+                        ) {
+                            Icon(
+                                imageVector = if (isAudio) Icons.Rounded.Headphones else Icons.AutoMirrored.Rounded.MenuBook,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = if (isAudio) "Listen on ${book.readerServiceName}" else "Read on ${book.readerServiceName}",
+                                style = MaterialTheme.typography.titleSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        TextButton(
+                            onClick = onOpenWhereToRead,
+                            modifier = Modifier.testTag("detail_change_service_button")
+                        ) {
+                            Text("Change where to read")
+                        }
+                    }
+                }
+
+                else -> {
+                    Button(
+                        onClick = onOpenWhereToRead,
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .testTag("detail_choose_service_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.MenuBook,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Choose where to read",
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WhereToReadContent(
+    book: BookEntity,
+    state: ReadingServicesUiState,
+    onBack: () -> Unit,
+    onSelectService: (ReadingServiceOption) -> Unit,
+    onClearService: () -> Unit
+) {
+    var selectedFormat by remember(book.id) { mutableStateOf<ServiceFormat?>(null) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .navigationBarsPadding()
+            .padding(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack, modifier = Modifier.testTag("where_to_read_back_button")) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+            }
+            Text(
+                text = "Where to Read",
+                style = MaterialTheme.typography.titleLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Text(
+            text = listOf(book.title, book.primaryAuthor.takeIf { it != "Unknown Author" }.orEmpty())
+                .filter { it.isNotBlank() }
+                .joinToString(" · "),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FilterChip(
+                selected = selectedFormat == null,
+                onClick = { selectedFormat = null },
+                label = { Text("All") },
+                shape = CircleShape,
+                modifier = Modifier.testTag("service_filter_all")
+            )
+            ServiceFormat.entries.forEach { format ->
+                FilterChip(
+                    selected = selectedFormat == format,
+                    onClick = { selectedFormat = format },
+                    label = { Text(format.label) },
+                    shape = CircleShape,
+                    modifier = Modifier.testTag("service_filter_${format.name.lowercase()}")
+                )
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 180.dp, max = 420.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            when (state) {
+                ReadingServicesUiState.Idle,
+                ReadingServicesUiState.Loading -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 40.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            CircularProgressIndicator()
+                            Text(
+                                text = "Finding print & digital options…",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
+                is ReadingServicesUiState.Loaded -> {
+                    val visibleOptions = state.options.filter {
+                        selectedFormat == null || it.format == selectedFormat
+                    }
+                    if (visibleOptions.isEmpty()) {
+                        Text(
+                            text = "No matching services for this format.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 24.dp)
+                        )
+                    } else {
+                        visibleOptions.forEach { option ->
+                            val isConnected = book.hasReaderService && book.readerServiceUrl == option.url
+                            ReadingServiceOptionRow(
+                                option = option,
+                                isConnected = isConnected,
+                                onClick = { onSelectService(option) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (book.hasReaderService) {
+            TextButton(
+                onClick = onClearService,
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .testTag("clear_service_button")
+            ) {
+                Text(
+                    text = "Remove connected service",
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReadingServiceOptionRow(
+    option: ReadingServiceOption,
+    isConnected: Boolean,
+    onClick: () -> Unit
+) {
+    val containerColor = if (isConnected) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    }
+    val border = if (isConnected) {
+        BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
+    } else {
+        null
+    }
+    val formatIcon = when (option.format) {
+        ServiceFormat.EBOOK -> Icons.AutoMirrored.Rounded.MenuBook
+        ServiceFormat.AUDIOBOOK -> Icons.Rounded.Headphones
+        ServiceFormat.PRINT -> Icons.Rounded.AutoStories
+    }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = containerColor,
+        border = border,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .testTag("service_option_${option.id}")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = formatIcon,
+                    contentDescription = option.format.label,
+                    tint = if (isConnected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = option.serviceName,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest
+                    ) {
+                        Text(
+                            text = option.format.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                    if (option.isDirectMatch) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer
+                        ) {
+                            Text(
+                                text = "Direct",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = option.subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Icon(
+                imageVector = if (isConnected) Icons.Rounded.CheckCircle else Icons.AutoMirrored.Rounded.OpenInNew,
+                contentDescription = if (isConnected) "Connected" else "Open ${option.serviceName}",
+                tint = if (isConnected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
+            )
+        }
     }
 }
 
@@ -496,8 +876,7 @@ private fun BookFilesContent(
     onAttachFiles: () -> Unit,
     onRemoveAttachment: (AttachmentEntity) -> Unit,
     onOpenAttachment: (AttachmentEntity) -> Unit,
-    onBack: () -> Unit,
-    onDismiss: () -> Unit
+    onBack: () -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -510,23 +889,17 @@ private fun BookFilesContent(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack, modifier = Modifier.testTag("files_back_button")) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                }
-                Text(
-                    text = "Book Files",
-                    style = MaterialTheme.typography.titleLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+            IconButton(onClick = onBack, modifier = Modifier.testTag("files_back_button")) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
             }
-            IconButton(onClick = onDismiss) {
-                Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.cd_close))
-            }
+            Text(
+                text = "Book Files",
+                style = MaterialTheme.typography.titleLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
 
         if (isAttachingFiles) {
@@ -655,7 +1028,6 @@ private fun FindMatchContent(
     book: BookEntity,
     searchState: SearchUiState,
     onBack: () -> Unit,
-    onDismiss: () -> Unit,
     onSearch: (String) -> Unit,
     onPickMatch: (SearchBookResult) -> Unit
 ) {
@@ -677,21 +1049,15 @@ private fun FindMatchContent(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack, modifier = Modifier.testTag("match_back_button")) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                }
-                Text(
-                    text = "Find a Better Match",
-                    style = MaterialTheme.typography.titleLarge
-                )
+            IconButton(onClick = onBack, modifier = Modifier.testTag("match_back_button")) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
             }
-            IconButton(onClick = onDismiss) {
-                Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.cd_close))
-            }
+            Text(
+                text = "Find a Better Match",
+                style = MaterialTheme.typography.titleLarge
+            )
         }
 
         Row(
@@ -882,7 +1248,6 @@ private fun MatchCandidateRow(
 private fun EditSeriesContent(
     book: BookEntity,
     onBack: () -> Unit,
-    onDismiss: () -> Unit,
     onSave: (seriesName: String, seriesOrder: Double?) -> Unit
 ) {
     var seriesName by remember(book.id, book.series) { mutableStateOf(book.series) }
@@ -904,21 +1269,15 @@ private fun EditSeriesContent(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack, modifier = Modifier.testTag("series_back_button")) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                }
-                Text(
-                    text = "Edit Series",
-                    style = MaterialTheme.typography.titleLarge
-                )
+            IconButton(onClick = onBack, modifier = Modifier.testTag("series_back_button")) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
             }
-            IconButton(onClick = onDismiss) {
-                Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.cd_close))
-            }
+            Text(
+                text = "Edit Series",
+                style = MaterialTheme.typography.titleLarge
+            )
         }
 
         Text(
@@ -988,7 +1347,6 @@ private fun EditSeriesContent(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun QuickAddBookContent(
-    onDismiss: () -> Unit,
     onAdd: (BookEntity) -> Unit
 ) {
     var title by remember { mutableStateOf("") }
@@ -1003,16 +1361,7 @@ private fun QuickAddBookContent(
             .padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(text = "Add Book", style = MaterialTheme.typography.headlineMedium)
-            IconButton(onClick = onDismiss) {
-                Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.cd_close))
-            }
-        }
+        Text(text = "Add Book", style = MaterialTheme.typography.headlineMedium)
 
         OutlinedTextField(
             value = title,

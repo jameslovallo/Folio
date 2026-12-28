@@ -26,16 +26,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.GenericShape
@@ -45,10 +43,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.AccountCircle
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.FileUpload
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -76,6 +74,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -86,6 +85,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -148,8 +150,9 @@ fun LibraryScreen(
     onBookStatusChange: (BookEntity, ReadStatus) -> Unit,
     onMatchSeries: (books: List<BookEntity>, targetSeries: String, targetSeriesId: String) -> Unit,
     onCoverLoadFailed: (BookEntity) -> Unit,
-    onAddManualBook: () -> Unit,
-    onImportCsv: () -> Unit,
+    onImportLocalFolder: () -> Unit,
+    onImportStoryGraphCsv: () -> Unit,
+    onImportGoodreadsCsv: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val focusManager = LocalFocusManager.current
@@ -208,9 +211,6 @@ fun LibraryScreen(
         }
     }
 
-    val existingKeys = remember(books) {
-        books.mapNotNull { it.openLibraryKey.takeIf { k -> k.isNotBlank() } }.toSet()
-    }
     val existingIsbns = remember(books) {
         books.mapNotNull { it.isbnUid.takeIf { i -> i.isNotBlank() }?.lowercase(Locale.US) }.toSet()
     }
@@ -219,6 +219,70 @@ fun LibraryScreen(
         val coverWidth = if (maxWidth >= 600.dp) 120.dp else 104.dp
 
         val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        if (!isSearchActive && books.isEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 880.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = 20.dp,
+                            end = 12.dp,
+                            top = 18.dp,
+                            bottom = 12.dp
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Folio",
+                        style = MaterialTheme.typography.displayMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = onOpenSearch,
+                            modifier = Modifier.testTag("library_search_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = stringResource(R.string.action_search_books),
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        IconButton(
+                            onClick = onOpenAccount,
+                            modifier = Modifier.testTag("library_account_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.AccountCircle,
+                                contentDescription = "Account and settings",
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 28.dp)
+                        .padding(bottom = 32.dp + navBarBottom),
+                    contentAlignment = Alignment.Center
+                ) {
+                    EmptyLibraryContent(
+                        onImportLocalFolder = onImportLocalFolder,
+                        onImportStoryGraphCsv = onImportStoryGraphCsv,
+                        onImportGoodreadsCsv = onImportGoodreadsCsv,
+                        modifier = Modifier.widthIn(max = 420.dp)
+                    )
+                }
+            }
+        } else {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -547,15 +611,6 @@ fun LibraryScreen(
                         }
                     }
                 }
-            } else if (books.isEmpty()) {
-                item(key = "empty_library") {
-                    EmptyLibraryCard(
-                        onImportCsv = onImportCsv,
-                        onOpenSearch = onOpenSearch,
-                        onAddManualBook = onAddManualBook,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
-                    )
-                }
             } else {
                 // 1. Reading: all current reads combined on a single scrolling shelf, sorted by recently opened
                 if (readingBooks.isNotEmpty()) {
@@ -652,6 +707,7 @@ fun LibraryScreen(
                 }
             }
         }
+        }
     }
 
     matchSeriesKey?.let { sourceKey ->
@@ -678,16 +734,22 @@ fun LibraryScreen(
         LaunchedEffect(selected.key) {
             onLoadWorkDescription(selected.key)
         }
-        val existingBook = if (
-            existingKeys.contains(selected.key) ||
-            (selected.isbn.isNotBlank() && existingIsbns.contains(selected.isbn.lowercase(Locale.US)))
-        ) {
+        val selectedNormTitle = selected.title.trim().lowercase(Locale.US)
+        val selectedNormAuthor = selected.authors.substringBefore(',').trim().lowercase(Locale.US)
+        val existingBook = books.firstOrNull { book ->
+            book.openLibraryKey.isNotBlank() && book.openLibraryKey == selected.key
+        } ?: if (selected.isbn.isNotBlank() && existingIsbns.contains(selected.isbn.lowercase(Locale.US))) {
             books.firstOrNull { book ->
-                book.openLibraryKey == selected.key ||
-                    (selected.isbn.isNotBlank() && book.isbnUid.isNotBlank() && book.isbnUid.lowercase(Locale.US) == selected.isbn.lowercase(Locale.US))
+                book.isbnUid.isNotBlank() && book.isbnUid.lowercase(Locale.US) == selected.isbn.lowercase(Locale.US)
             }
         } else {
             null
+        } ?: books.firstOrNull { book ->
+            selectedNormTitle.isNotBlank() &&
+                book.title.trim().lowercase(Locale.US) == selectedNormTitle &&
+                (selectedNormAuthor.isBlank() ||
+                    book.primaryAuthor.trim().lowercase(Locale.US) == selectedNormAuthor ||
+                    book.authors.trim().lowercase(Locale.US) == selected.authors.trim().lowercase(Locale.US))
         }
         SearchBookPreviewSheet(
             book = selected,
@@ -698,7 +760,6 @@ fun LibraryScreen(
             onStatusChange = onBookStatusChange,
             onAdd = { status, format, owned ->
                 onAddSearchResult(selected, status, format, owned)
-                previewBook = null
             }
         )
     }
@@ -1149,20 +1210,55 @@ private fun SeriesBookmarkRibbon(
     } else {
         seriesOrder.toString()
     }
-    // Saturated container surface with its matching content color, no border.
-    val ribbonFill = MaterialTheme.colorScheme.primaryContainer
-    val ribbonContent = MaterialTheme.colorScheme.onPrimaryContainer
+    // Balanced neutral mid-gray fill with high-contrast label and crisp outline
+    // so the ribbon reads cleanly over dark, light, and brightly colored covers.
+    val isDarkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val ribbonFill = lerp(
+        MaterialTheme.colorScheme.surface,
+        MaterialTheme.colorScheme.onSurface,
+        if (isDarkSurface) 0.30f else 0.70f
+    )
+    val ribbonContent = if (isDarkSurface) {
+        MaterialTheme.colorScheme.onSurface
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
+    val ribbonOutline = ribbonContent.copy(alpha = 0.75f)
     Box(
         contentAlignment = Alignment.TopCenter,
         modifier = modifier
             .shadow(
                 elevation = 3.dp,
                 shape = BookmarkRibbonShape,
-                ambientColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.35f),
-                spotColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.40f)
+                ambientColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.45f),
+                spotColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.50f)
             )
             .clip(BookmarkRibbonShape)
             .background(ribbonFill)
+            .drawWithContent {
+                drawContent()
+                val w = size.width
+                val h = size.height
+                val notchDepth = (h * 0.24f).coerceAtMost(w * 0.42f)
+                val strokeWidth = 1.dp.toPx()
+                val inset = strokeWidth / 2f
+                val outlinePath = Path().apply {
+                    moveTo(inset, 0f)
+                    lineTo(inset, h - inset)
+                    lineTo(w / 2f, h - notchDepth - inset)
+                    lineTo(w - inset, h - inset)
+                    lineTo(w - inset, 0f)
+                }
+                drawPath(
+                    path = outlinePath,
+                    color = ribbonOutline,
+                    style = Stroke(
+                        width = strokeWidth,
+                        cap = StrokeCap.Butt,
+                        join = StrokeJoin.Miter
+                    )
+                )
+            }
             .widthIn(min = 24.dp)
             .padding(start = 5.dp, end = 5.dp, top = 4.dp, bottom = 10.dp)
     ) {
@@ -1271,10 +1367,10 @@ private fun MatchSeriesSheet(
 }
 
 @Composable
-private fun EmptyLibraryCard(
-    onImportCsv: () -> Unit,
-    onOpenSearch: () -> Unit,
-    onAddManualBook: () -> Unit,
+private fun EmptyLibraryContent(
+    onImportLocalFolder: () -> Unit,
+    onImportStoryGraphCsv: () -> Unit,
+    onImportGoodreadsCsv: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val previewPainter = if (LocalInspectionMode.current) {
@@ -1283,81 +1379,76 @@ private fun EmptyLibraryCard(
         null
     }
 
-    Card(
+    Column(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(28.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Column(
+        AsyncImage(
+            model = R.drawable.img_empty_library,
+            contentDescription = "Sunlit bookshelf illustration",
+            placeholder = previewPainter,
+            error = previewPainter,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .widthIn(max = 260.dp)
+                .fillMaxWidth()
+                .aspectRatio(4f / 3f)
+                .clip(RoundedCornerShape(24.dp))
+        )
+        Spacer(Modifier.height(24.dp))
+        Text(
+            text = stringResource(R.string.empty_library_title),
+            style = MaterialTheme.typography.headlineMedium,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = stringResource(R.string.empty_library_body),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(28.dp))
+        Button(
+            onClick = onImportLocalFolder,
+            shape = CircleShape,
+            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .height(52.dp)
+                .testTag("empty_import_folder_button")
         ) {
-            AsyncImage(
-                model = R.drawable.img_empty_library,
-                contentDescription = "Sunlit bookshelf illustration",
-                placeholder = previewPainter,
-                error = previewPainter,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(4f / 3f)
-                    .clip(RoundedCornerShape(22.dp))
-            )
-            Spacer(Modifier.height(20.dp))
-            Text(
-                text = stringResource(R.string.empty_library_title),
-                style = MaterialTheme.typography.headlineMedium,
-                textAlign = TextAlign.Center
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = stringResource(R.string.empty_library_body),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
-            Spacer(Modifier.height(22.dp))
-            Button(
-                onClick = onImportCsv,
-                shape = CircleShape,
-                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("empty_import_csv_button")
-            ) {
-                Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.action_import_csv))
-            }
-            Spacer(Modifier.height(10.dp))
-            FilledTonalButton(
-                onClick = onOpenSearch,
-                shape = CircleShape,
-                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("empty_search_button")
-            ) {
-                Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.action_search_books))
-            }
-            Spacer(Modifier.height(10.dp))
-            OutlinedButton(
-                onClick = onAddManualBook,
-                shape = CircleShape,
-                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("empty_add_manual_button")
-            ) {
-                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.action_add_manual))
-            }
+            Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.action_import_folder))
+        }
+        Spacer(Modifier.height(10.dp))
+        FilledTonalButton(
+            onClick = onImportStoryGraphCsv,
+            shape = CircleShape,
+            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp)
+                .testTag("empty_import_csv_button")
+        ) {
+            Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.action_import_csv))
+        }
+        Spacer(Modifier.height(10.dp))
+        OutlinedButton(
+            onClick = onImportGoodreadsCsv,
+            shape = CircleShape,
+            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp)
+                .testTag("empty_import_goodreads_button")
+        ) {
+            Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.action_import_goodreads))
         }
     }
 }

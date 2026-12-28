@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import com.example.data.local.AttachmentDao
 import com.example.data.local.BookDao
+import com.example.data.local.CsvFormat
 import com.example.data.local.PreferencesRepository
 import com.example.data.local.StoryGraphCsvCodec
 import com.example.data.local.UserPreferences
@@ -21,6 +22,8 @@ import com.example.data.model.SearchFilter
 import com.example.data.remote.CoverResolver
 import com.example.data.remote.OpenLibraryClient
 import com.example.data.remote.OpenLibraryService
+import com.example.data.remote.ReadingServiceOption
+import com.example.data.remote.ReadingServiceResolver
 import com.example.data.remote.WikidataSeriesClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -46,6 +49,16 @@ class FolioRepository(
     val allAttachments: Flow<List<AttachmentEntity>> = attachmentDao.observeAll()
 
     fun observeBook(id: Long): Flow<BookEntity?> = bookDao.observeBookById(id)
+
+    suspend fun getAllBooksSnapshot(): List<BookEntity> = bookDao.getAllBooksSnapshot()
+
+    suspend fun getBookSnapshot(id: Long): BookEntity? = bookDao.getBookById(id)
+
+    suspend fun getAllAttachmentsSnapshot(): List<AttachmentEntity> = attachmentDao.getAllSnapshot()
+
+    suspend fun getAttachmentSnapshot(id: Long): AttachmentEntity? = attachmentDao.getById(id)
+
+    suspend fun getUserPreferencesSnapshot(): UserPreferences = userPreferences.first()
 
     suspend fun saveBook(book: BookEntity): Long {
         val stamped = book.copy(
@@ -184,11 +197,16 @@ class FolioRepository(
         }
     }
 
-    private suspend fun pushManifestIfConfigured() {
+    suspend fun syncManifestIfConfigured(): Boolean {
         val prefs = preferencesRepository.userPreferences.first()
-        if (prefs.localTreeUri.isNotBlank()) {
-            syncManager.pushManifest(prefs)
-        }
+        if (prefs.localTreeUri.isBlank()) return false
+        val synced = syncManager.pushManifest(prefs)
+        if (synced) preferencesRepository.setLastLibrarySync(System.currentTimeMillis())
+        return synced
+    }
+
+    private suspend fun pushManifestIfConfigured() {
+        syncManifestIfConfigured()
     }
 
     suspend fun setLastAudioAttachment(attachmentId: Long) {
@@ -226,21 +244,54 @@ class FolioRepository(
         return result
     }
 
+    suspend fun syncFilesForBook(bookId: Long) {
+        val prefs = preferencesRepository.userPreferences.first()
+        if (prefs.localTreeUri.isNotBlank()) {
+            syncManager.syncFilesForBook(prefs, bookId)
+        }
+    }
+
+    suspend fun ensureAttachmentCached(attachment: AttachmentEntity): Boolean {
+        val prefs = preferencesRepository.userPreferences.first()
+        return syncManager.ensureAttachmentCached(prefs, attachment)
+    }
+
+    suspend fun findReadingServices(book: BookEntity): List<ReadingServiceOption> =
+        ReadingServiceResolver.findOptions(book)
+
+    suspend fun updateBookReaderService(
+        book: BookEntity,
+        serviceName: String,
+        serviceFormat: String,
+        serviceUrl: String
+    ): BookEntity? = withContext(Dispatchers.IO) {
+        val current = bookDao.getBookById(book.id) ?: return@withContext null
+        val updated = current.copy(
+            readerServiceName = serviceName.trim(),
+            readerServiceFormat = serviceFormat.trim(),
+            readerServiceUrl = serviceUrl.trim(),
+            updatedAt = System.currentTimeMillis()
+        )
+        bookDao.updateBook(updated)
+        syncManifestIfConfigured()
+        updated
+    }
+
     suspend fun markBookOpened(bookId: Long) {
         if (bookId != 0L) {
             bookDao.touchUpdatedAt(bookId, System.currentTimeMillis())
         }
     }
 
-    suspend fun importStoryGraphCsv(rawCsv: String): CsvImportResult = withContext(Dispatchers.IO) {
+    suspend fun importStoryGraphCsv(rawCsv: String, formatHint: CsvFormat? = null): CsvImportResult = withContext(Dispatchers.IO) {
         runCatching {
-            val parsed = StoryGraphCsvCodec.parseCsv(rawCsv)
+            val parsed = StoryGraphCsvCodec.parseCsv(rawCsv, formatHint)
             if (parsed.isEmpty()) {
                 return@withContext CsvImportResult(
                     importedCount = 0,
                     updatedCount = 0,
                     skippedCount = 0,
-                    errorMessage = "No valid books found. Ensure the file is a StoryGraph CSV export with a Title column."
+                    errorMessage = "No valid books found. Ensure the file is a StoryGraph or Goodreads CSV export with a Title column."
                 )
             }
 
@@ -264,9 +315,9 @@ class FolioRepository(
                         coverUrl = existing.coverUrl,
                         openLibraryKey = existing.openLibraryKey,
                         description = existing.description,
-                        pageCount = existing.pageCount,
+                        pageCount = if (existing.pageCount > 0) existing.pageCount else incoming.pageCount,
                         currentPage = existing.currentPage,
-                        firstPublishYear = existing.firstPublishYear,
+                        firstPublishYear = existing.firstPublishYear ?: incoming.firstPublishYear,
                         series = existing.series,
                         seriesId = existing.seriesId,
                         seriesOrder = existing.seriesOrder,
@@ -296,9 +347,11 @@ class FolioRepository(
         }
     }
 
-    suspend fun exportStoryGraphCsv(): String = withContext(Dispatchers.IO) {
+    suspend fun exportStoryGraphCsv(): String = exportCsv(CsvFormat.STORYGRAPH)
+
+    suspend fun exportCsv(format: CsvFormat): String = withContext(Dispatchers.IO) {
         val books = bookDao.getAllBooksSnapshot()
-        StoryGraphCsvCodec.exportCsv(books)
+        StoryGraphCsvCodec.exportCsv(books, format)
     }
 
     suspend fun searchOpenLibrary(

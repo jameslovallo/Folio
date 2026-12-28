@@ -5,8 +5,14 @@ import com.example.data.model.BookFormat
 import com.example.data.model.ReadStatus
 import java.util.Locale
 
+enum class CsvFormat(val label: String, val defaultFileName: String) {
+    STORYGRAPH("StoryGraph", "storygraph_folio_export.csv"),
+    GOODREADS("Goodreads", "goodreads_folio_export.csv")
+}
+
 /**
- * RFC-4180 compliant codec matching the exact 23-column official StoryGraph CSV export schema.
+ * RFC-4180 compliant codec supporting both the 23-column official StoryGraph CSV
+ * schema and the standard Goodreads CSV export schema.
  */
 object StoryGraphCsvCodec {
 
@@ -36,7 +42,63 @@ object StoryGraphCsvCodec {
         "Owned?"
     )
 
-    fun parseCsv(rawText: String): List<BookEntity> {
+    val GOODREADS_HEADERS = listOf(
+        "Book Id",
+        "Title",
+        "Author",
+        "Author l-f",
+        "Additional Authors",
+        "ISBN",
+        "ISBN13",
+        "My Rating",
+        "Average Rating",
+        "Publisher",
+        "Binding",
+        "Number of Pages",
+        "Year Published",
+        "Original Publication Year",
+        "Date Read",
+        "Date Added",
+        "Bookshelves",
+        "Bookshelves with positions",
+        "Exclusive Shelf",
+        "My Review",
+        "Spoiler",
+        "Private Notes",
+        "Read Count",
+        "Owned Copies"
+    )
+
+    fun detectFormat(rawText: String): CsvFormat {
+        val cleaned = rawText.removePrefix("\uFEFF")
+        val headerRow = parseRfc4180(cleaned).firstOrNull() ?: return CsvFormat.STORYGRAPH
+        val headers = headerRow.map { normalizeHeader(it) }.toSet()
+        return if (
+            "exclusive shelf" in headers ||
+            "additional authors" in headers ||
+            "my rating" in headers ||
+            ("author" in headers && "authors" !in headers)
+        ) {
+            CsvFormat.GOODREADS
+        } else {
+            CsvFormat.STORYGRAPH
+        }
+    }
+
+    fun parseCsv(rawText: String, formatHint: CsvFormat? = null): List<BookEntity> {
+        val detected = detectFormat(rawText)
+        val effectiveFormat = if (detected == CsvFormat.GOODREADS || formatHint == CsvFormat.GOODREADS) {
+            if (detected == CsvFormat.GOODREADS) CsvFormat.GOODREADS else CsvFormat.STORYGRAPH
+        } else {
+            CsvFormat.STORYGRAPH
+        }
+        return when (effectiveFormat) {
+            CsvFormat.GOODREADS -> parseGoodreadsCsv(rawText)
+            CsvFormat.STORYGRAPH -> parseStoryGraphCsv(rawText)
+        }
+    }
+
+    private fun parseStoryGraphCsv(rawText: String): List<BookEntity> {
         val cleaned = rawText.removePrefix("\uFEFF")
         val rows = parseRfc4180(cleaned)
         if (rows.isEmpty()) return emptyList()
@@ -98,6 +160,112 @@ object StoryGraphCsvCodec {
         }
     }
 
+    fun parseGoodreadsCsv(rawText: String): List<BookEntity> {
+        val cleaned = rawText.removePrefix("\uFEFF")
+        val rows = parseRfc4180(cleaned)
+        if (rows.isEmpty()) return emptyList()
+
+        val headerRow = rows.first()
+        val columnMap = headerRow.mapIndexed { index, name ->
+            normalizeHeader(name) to index
+        }.toMap()
+
+        if (!columnMap.containsKey("title")) return emptyList()
+
+        fun List<String>.col(key: String): String {
+            val idx = columnMap[normalizeHeader(key)] ?: return ""
+            return getOrNull(idx)?.trim().orEmpty()
+        }
+
+        val exclusiveShelfNames = setOf("read", "currently-reading", "to-read", "dnf", "did-not-finish", "abandoned")
+        val now = System.currentTimeMillis()
+        return rows.drop(1).mapNotNull { row ->
+            val title = row.col("Title")
+            if (title.isBlank()) return@mapNotNull null
+
+            val primaryAuthor = row.col("Author")
+            val additionalAuthors = row.col("Additional Authors")
+            val authors = buildList {
+                if (primaryAuthor.isNotBlank()) add(primaryAuthor)
+                additionalAuthors.split(",")
+                    .map { it.trim() }
+                    .filter { it.isNotBlank() && !it.equals(primaryAuthor, ignoreCase = true) }
+                    .forEach { add(it) }
+            }.joinToString(", ")
+
+            val isbn13 = cleanGoodreadsIsbn(row.col("ISBN13"))
+            val isbn10 = cleanGoodreadsIsbn(row.col("ISBN"))
+            val isbn = isbn13.ifBlank { isbn10 }
+
+            val ratingRaw = row.col("My Rating").toDoubleOrNull() ?: 0.0
+            val parsedRating = if (ratingRaw > 0.0) ratingRaw.coerceIn(0.0, 5.0) else null
+
+            val exclusiveShelf = row.col("Exclusive Shelf").lowercase(Locale.US)
+            val bookshelvesRaw = row.col("Bookshelves")
+            val status = when {
+                exclusiveShelf == "read" -> ReadStatus.READ
+                exclusiveShelf == "currently-reading" -> ReadStatus.CURRENTLY_READING
+                exclusiveShelf == "to-read" -> ReadStatus.TO_READ
+                exclusiveShelf in setOf("dnf", "did-not-finish", "abandoned") -> ReadStatus.DNF
+                bookshelvesRaw.contains("did-not-finish", ignoreCase = true) ||
+                    bookshelvesRaw.contains("dnf", ignoreCase = true) -> ReadStatus.DNF
+                else -> ReadStatus.fromCsv(exclusiveShelf)
+            }
+
+            val binding = row.col("Binding").lowercase(Locale.US)
+            val format = when {
+                binding.contains("audio") || binding.contains("audible") || binding.contains("mp3") -> BookFormat.AUDIO
+                binding.contains("kindle") || binding.contains("ebook") || binding.contains("epub") || binding.contains("nook") -> BookFormat.DIGITAL
+                else -> BookFormat.PRINT
+            }
+
+            val pageCount = row.col("Number of Pages").toIntOrNull()?.coerceAtLeast(0) ?: 0
+            val publishYear = row.col("Original Publication Year").toIntOrNull()
+                ?: row.col("Year Published").toIntOrNull()
+
+            val readCount = row.col("Read Count").toIntOrNull()?.coerceAtLeast(0)
+                ?: if (status == ReadStatus.READ) 1 else 0
+
+            val owned = (row.col("Owned Copies").toIntOrNull() ?: 0) > 0
+            val tags = bookshelvesRaw
+                .split(",")
+                .map { it.trim() }
+                .filter { it.isNotBlank() && it.lowercase(Locale.US) !in exclusiveShelfNames }
+                .joinToString(", ")
+
+            val dateRead = row.col("Date Read")
+            BookEntity(
+                title = title,
+                authors = authors,
+                isbnUid = isbn,
+                format = format.csvValue,
+                readStatus = status.csvValue,
+                dateAdded = row.col("Date Added"),
+                lastDateRead = dateRead,
+                datesRead = dateRead,
+                readCount = readCount,
+                starRating = parsedRating,
+                review = row.col("My Review"),
+                tags = tags,
+                owned = owned,
+                pageCount = pageCount,
+                firstPublishYear = publishYear,
+                updatedAt = now
+            )
+        }
+    }
+
+    private fun cleanGoodreadsIsbn(raw: String): String =
+        raw.trim()
+            .removePrefix("=")
+            .trim('"')
+            .trim()
+
+    fun exportCsv(books: List<BookEntity>, format: CsvFormat): String = when (format) {
+        CsvFormat.STORYGRAPH -> exportCsv(books)
+        CsvFormat.GOODREADS -> exportGoodreadsCsv(books)
+    }
+
     fun exportCsv(books: List<BookEntity>): String {
         val sb = StringBuilder()
         sb.appendLine(OFFICIAL_HEADERS.joinToString(",") { escapeCsv(it) })
@@ -131,6 +299,69 @@ object StoryGraphCsvCodec {
                 book.contentWarningDescription,
                 book.tags,
                 if (book.owned) "Yes" else "No"
+            )
+            sb.appendLine(fields.joinToString(",") { escapeCsv(it) })
+        }
+        return sb.toString()
+    }
+
+    fun exportGoodreadsCsv(books: List<BookEntity>): String {
+        val sb = StringBuilder()
+        sb.appendLine(GOODREADS_HEADERS.joinToString(",") { escapeCsv(it) })
+        for (book in books) {
+            val authorParts = book.authors.split(",").map { it.trim() }.filter { it.isNotBlank() }
+            val primaryAuthor = authorParts.firstOrNull().orEmpty()
+            val additionalAuthors = authorParts.drop(1).joinToString(", ")
+
+            val digits = book.isbnUid.replace("-", "").replace(" ", "")
+            val isbn10 = if (digits.length == 10) "=\"$digits\"" else ""
+            val isbn13 = if (digits.length == 13) "=\"$digits\"" else ""
+
+            val myRating = book.starRating?.let { Math.round(it).toInt().coerceIn(0, 5) } ?: 0
+            val binding = when (book.formatEnum) {
+                BookFormat.AUDIO -> "Audiobook"
+                BookFormat.DIGITAL -> "Kindle Edition"
+                BookFormat.PRINT -> "Paperback"
+            }
+            val exclusiveShelf = when (book.statusEnum) {
+                ReadStatus.READ -> "read"
+                ReadStatus.CURRENTLY_READING -> "currently-reading"
+                ReadStatus.TO_READ -> "to-read"
+                ReadStatus.DNF -> "did-not-finish"
+            }
+            val bookshelves = buildList {
+                if (book.statusEnum == ReadStatus.DNF) add("did-not-finish")
+                book.tags.split(",")
+                    .map { it.trim() }
+                    .filter { it.isNotBlank() && !it.equals(exclusiveShelf, ignoreCase = true) }
+                    .forEach { add(it) }
+            }.joinToString(", ")
+
+            val fields = listOf(
+                "",
+                book.title,
+                primaryAuthor,
+                "",
+                additionalAuthors,
+                isbn10,
+                isbn13,
+                myRating.toString(),
+                "",
+                "",
+                binding,
+                book.pageCount.takeIf { it > 0 }?.toString().orEmpty(),
+                book.firstPublishYear?.toString().orEmpty(),
+                book.firstPublishYear?.toString().orEmpty(),
+                book.lastDateRead,
+                book.dateAdded,
+                bookshelves,
+                "",
+                exclusiveShelf,
+                book.review,
+                "",
+                "",
+                book.readCount.toString(),
+                if (book.owned) "1" else "0"
             )
             sb.appendLine(fields.joinToString(",") { escapeCsv(it) })
         }

@@ -6,6 +6,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.FolioImageLoader
 import com.example.data.FolioRepository
+import com.example.data.local.CsvFormat
+import com.example.data.local.StoryGraphCsvCodec
 import com.example.data.local.UserPreferences
 import com.example.data.model.AttachmentEntity
 import com.example.data.model.BookEntity
@@ -17,6 +19,7 @@ import com.example.data.model.ReadStatus
 import com.example.data.model.SearchBookResult
 import com.example.data.model.SearchFilter
 import com.example.data.model.SortOption
+import com.example.data.remote.ReadingServiceOption
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -48,6 +51,12 @@ sealed interface SearchUiState {
     data class Error(val message: String) : SearchUiState
 }
 
+sealed interface ReadingServicesUiState {
+    data object Idle : ReadingServicesUiState
+    data object Loading : ReadingServicesUiState
+    data class Loaded(val options: List<ReadingServiceOption>) : ReadingServicesUiState
+}
+
 data class LibraryUiState(
     val allBooks: List<BookEntity> = emptyList(),
     val filteredBooks: List<BookEntity> = emptyList(),
@@ -62,7 +71,7 @@ data class LibraryUiState(
 
 sealed interface UiEvent {
     data class Snackbar(val message: String, val undoBook: BookEntity? = null) : UiEvent
-    data class CsvReadyToShare(val csvContent: String) : UiEvent
+    data class CsvReadyToShare(val csvContent: String, val format: CsvFormat = CsvFormat.STORYGRAPH) : UiEvent
 }
 
 class FolioViewModel(
@@ -95,6 +104,9 @@ class FolioViewModel(
 
     private val _matchSearchState = MutableStateFlow<SearchUiState>(SearchUiState.Idle)
     val matchSearchState: StateFlow<SearchUiState> = _matchSearchState.asStateFlow()
+
+    private val _readingServicesState = MutableStateFlow<ReadingServicesUiState>(ReadingServicesUiState.Idle)
+    val readingServicesState: StateFlow<ReadingServicesUiState> = _readingServicesState.asStateFlow()
 
     private val _events = MutableSharedFlow<UiEvent>()
     val events = _events.asSharedFlow()
@@ -430,6 +442,32 @@ class FolioViewModel(
                 updatedAt = System.currentTimeMillis()
             )
             repository.saveBook(updated)
+            repository.syncFilesForBook(book.id)
+        }
+    }
+
+    fun loadReadingServices(book: BookEntity) {
+        viewModelScope.launch {
+            _readingServicesState.value = ReadingServicesUiState.Loading
+            val options = runCatching { repository.findReadingServices(book) }.getOrDefault(emptyList())
+            _readingServicesState.value = ReadingServicesUiState.Loaded(options)
+        }
+    }
+
+    fun connectReaderService(book: BookEntity, option: ReadingServiceOption) {
+        viewModelScope.launch {
+            repository.updateBookReaderService(
+                book = book,
+                serviceName = option.serviceName,
+                serviceFormat = option.format.label,
+                serviceUrl = option.url
+            )
+        }
+    }
+
+    fun clearReaderService(book: BookEntity) {
+        viewModelScope.launch {
+            repository.updateBookReaderService(book, "", "", "")
         }
     }
 
@@ -458,6 +496,7 @@ class FolioViewModel(
             )
             repository.saveBook(updated)
             if (finished) {
+                repository.syncFilesForBook(book.id)
                 _events.emit(UiEvent.Snackbar("Finished \"${book.title}\"!"))
             }
         }
@@ -473,6 +512,7 @@ class FolioViewModel(
                 updatedAt = System.currentTimeMillis()
             )
             repository.saveBook(updated)
+            repository.syncFilesForBook(book.id)
             _events.emit(UiEvent.Snackbar("Moved \"${book.title}\" to Read"))
         }
     }
@@ -497,17 +537,23 @@ class FolioViewModel(
         }
     }
 
-    // StoryGraph CSV Import / Export
-    fun importCsvText(rawCsv: String) {
+    // StoryGraph & Goodreads CSV Import / Export
+    fun importCsvText(rawCsv: String, formatHint: CsvFormat? = null) {
         viewModelScope.launch {
+            val detected = StoryGraphCsvCodec.detectFormat(rawCsv)
+            val label = if (detected == CsvFormat.GOODREADS || formatHint == CsvFormat.GOODREADS && detected == CsvFormat.GOODREADS) {
+                "Goodreads CSV"
+            } else {
+                "StoryGraph CSV"
+            }
             isImporting.value = true
-            val result = repository.importStoryGraphCsv(rawCsv)
+            val result = repository.importStoryGraphCsv(rawCsv, formatHint)
             isImporting.value = false
             _lastImportResult.value = result
             val msg = result.errorMessage ?: buildString {
                 append("Imported ${result.importedCount} new")
                 if (result.updatedCount > 0) append(", updated ${result.updatedCount}")
-                append(" from StoryGraph CSV")
+                append(" from $label")
             }
             _events.emit(UiEvent.Snackbar(msg))
         }
@@ -517,12 +563,13 @@ class FolioViewModel(
         _lastImportResult.value = null
     }
 
-    suspend fun generateExportCsv(): String = repository.exportStoryGraphCsv()
+    suspend fun generateExportCsv(format: CsvFormat = CsvFormat.STORYGRAPH): String =
+        repository.exportCsv(format)
 
-    fun shareExportCsv() {
+    fun shareExportCsv(format: CsvFormat = CsvFormat.STORYGRAPH) {
         viewModelScope.launch {
-            val csv = repository.exportStoryGraphCsv()
-            _events.emit(UiEvent.CsvReadyToShare(csv))
+            val csv = repository.exportCsv(format)
+            _events.emit(UiEvent.CsvReadyToShare(csv, format))
         }
     }
 
@@ -639,7 +686,13 @@ class FolioViewModel(
         viewModelScope.launch {
             val enriched = result.copy(description = result.description.ifBlank { _previewDescription.value })
             repository.addSearchResult(enriched, status, format, owned)
-            _events.emit(UiEvent.Snackbar("Added \"${result.title}\" to ${status.label}"))
+            val synced = runCatching { repository.syncManifestIfConfigured() }.getOrDefault(false)
+            val msg = if (synced) {
+                "Added \"${result.title}\" to ${status.label} and synced"
+            } else {
+                "Added \"${result.title}\" to ${status.label}"
+            }
+            _events.emit(UiEvent.Snackbar(msg))
         }
     }
 
@@ -672,6 +725,9 @@ class FolioViewModel(
     }
 
     fun attachmentFile(attachment: AttachmentEntity): File = repository.attachmentFile(attachment)
+
+    suspend fun ensureAttachmentCached(attachment: AttachmentEntity): Boolean =
+        repository.ensureAttachmentCached(attachment)
 
     fun updateAudioProgress(attachmentId: Long, positionMs: Long, durationMs: Long) {
         viewModelScope.launch {
@@ -712,6 +768,21 @@ class FolioViewModel(
         viewModelScope.launch {
             repository.setLocalSyncFolder(treeUri)
             _events.emit(UiEvent.Snackbar(if (treeUri.isBlank()) "Local sync folder cleared" else "Local sync folder set"))
+        }
+    }
+
+    fun setLocalSyncFolderAndPull(treeUri: String) {
+        viewModelScope.launch {
+            repository.setLocalSyncFolder(treeUri)
+            if (treeUri.isBlank()) return@launch
+            _isSyncing.value = true
+            _syncProgress.value = 0f
+            val result = runCatching {
+                repository.pullLibraryFromFolder { progress -> _syncProgress.value = progress }
+            }.getOrNull()
+            _isSyncing.value = false
+            _syncProgress.value = null
+            _events.emit(UiEvent.Snackbar(result?.message ?: "Restore failed"))
         }
     }
 

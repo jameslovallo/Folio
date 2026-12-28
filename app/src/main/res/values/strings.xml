@@ -4,9 +4,11 @@
     <string name="nav_library">Library</string>
     <string name="nav_sync">StoryGraph</string>
     <string name="hero_subtitle">Import your StoryGraph library, track every mood and quarter-star, and discover your next read.</string>
-    <string name="empty_library_title">Your shelves are ready</string>
-    <string name="empty_library_body">Import a StoryGraph CSV export to bring in your books, ratings, moods, and reviews — or search Open Library to add titles right now.</string>
+    <string name="empty_library_title">Bring in your books</string>
+    <string name="empty_library_body">Choose a local folder or import a CSV.</string>
+    <string name="action_import_folder">Import from local folder</string>
     <string name="action_import_csv">Import StoryGraph CSV</string>
+    <string name="action_import_goodreads">Import Goodreads CSV</string>
     <string name="action_export_csv">Export StoryGraph CSV</string>
     <string name="action_paste_csv">Paste CSV Text</string>
     <string name="action_search_books">Search Open Library</string>

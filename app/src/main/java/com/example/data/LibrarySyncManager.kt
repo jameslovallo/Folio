@@ -8,6 +8,7 @@ import com.example.data.local.BookDao
 import com.example.data.local.UserPreferences
 import com.example.data.model.AttachmentEntity
 import com.example.data.model.BookEntity
+import com.example.data.model.ReadStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -60,6 +61,13 @@ class LibrarySyncManager(
                 uploadedFiles++
             }
             onProgress(1f)
+            // After uploading, keep only Reading books' files cached internally.
+            // Files in the sync folder are never deleted.
+            val readingBookIds = books
+                .filter { it.statusEnum == ReadStatus.CURRENTLY_READING }
+                .map { it.id }
+                .toSet()
+            pruneNonReadingLocalCache(tree, attachments, readingBookIds)
             SyncResult(true, "Synced ${books.size} books and $uploadedFiles files to local folder")
         }.getOrElse { error ->
             SyncResult(false, error.localizedMessage ?: "Sync failed")
@@ -79,6 +87,7 @@ class LibrarySyncManager(
             val attachmentsArray = root.optJSONArray("attachments") ?: JSONArray()
 
             val idMap = mutableMapOf<Long, Long>()
+            val readingBookIds = mutableSetOf<Long>()
             var booksChanged = 0
             for (i in 0 until booksArray.length()) {
                 val obj = booksArray.optJSONObject(i) ?: continue
@@ -92,6 +101,9 @@ class LibrarySyncManager(
                         incoming.copy(
                             id = existing.id,
                             coverUrl = incoming.coverUrl.ifBlank { existing.coverUrl },
+                            readerServiceName = incoming.readerServiceName.ifBlank { existing.readerServiceName },
+                            readerServiceFormat = incoming.readerServiceFormat.ifBlank { existing.readerServiceFormat },
+                            readerServiceUrl = incoming.readerServiceUrl.ifBlank { existing.readerServiceUrl },
                             updatedAt = System.currentTimeMillis()
                         )
                     )
@@ -100,10 +112,14 @@ class LibrarySyncManager(
                     bookDao.insertBook(incoming.copy(id = 0L))
                 }
                 if (incoming.id != 0L) idMap[incoming.id] = savedId
+                if (incoming.statusEnum == ReadStatus.CURRENTLY_READING) {
+                    readingBookIds.add(savedId)
+                }
                 booksChanged++
             }
 
-            // Collect the files that must be copied first, so total copy progress is known.
+            // Collect attachment rows for all books, but only download files to
+            // internal storage for books currently in the Reading state.
             val toApply = mutableListOf<Pair<AttachmentEntity, Long>>()
             val pendingRestores = mutableListOf<Pair<DocumentFile, File>>()
             for (i in 0 until attachmentsArray.length()) {
@@ -112,10 +128,12 @@ class LibrarySyncManager(
                 val mappedBookId = idMap[incoming.bookId] ?: continue
                 if (incoming.relativePath.isBlank()) continue
                 toApply.add(incoming to mappedBookId)
-                val restoring = LibraryFiles.fileFor(context, incoming.relativePath)
-                if (!restoring.exists()) {
-                    val localDoc = findLocalFile(tree, incoming.relativePath.split('/'))
-                    if (localDoc != null) pendingRestores.add(localDoc to restoring)
+                if (mappedBookId in readingBookIds) {
+                    val restoring = LibraryFiles.fileFor(context, incoming.relativePath)
+                    if (!restoring.exists()) {
+                        val localDoc = findLocalFile(tree, incoming.relativePath.split('/'))
+                        if (localDoc != null) pendingRestores.add(localDoc to restoring)
+                    }
                 }
             }
             val totalBytes = pendingRestores.sumOf { it.first.length().coerceAtLeast(0L) }
@@ -161,9 +179,103 @@ class LibrarySyncManager(
                     attachmentDao.insert(incoming.copy(id = 0L, bookId = mappedBookId))
                 }
             }
-            SyncResult(true, "Restored $booksChanged books and $filesRestored files from folder")
+
+            // Remove internal cached copies for non-Reading books only when
+            // they are safely present in the sync folder.
+            val allAttachments = attachmentDao.getAllSnapshot()
+            val allReadingIds = bookDao.getAllBooksSnapshot()
+                .filter { it.statusEnum == ReadStatus.CURRENTLY_READING }
+                .map { it.id }
+                .toSet()
+            pruneNonReadingLocalCache(tree, allAttachments, allReadingIds)
+
+            SyncResult(true, "Restored $booksChanged books and $filesRestored reading files from folder")
         }.getOrElse { error ->
             SyncResult(false, error.localizedMessage ?: "Restore failed")
+        }
+    }
+
+    /**
+     * Syncs a single book's local cache when its reading status changes.
+     * - In Reading: downloads missing files from the sync folder to internal storage.
+     * - Outside Reading: backs up any local-only file to the sync folder first,
+     *   then removes only the internal cached copy (sync folder is never deleted).
+     */
+    suspend fun syncFilesForBook(preferences: UserPreferences, bookId: Long) = withContext(Dispatchers.IO) {
+        manifestMutex.withLock {
+            runCatching {
+                val tree = localTree(preferences) ?: return@runCatching
+                val book = bookDao.getBookById(bookId) ?: return@runCatching
+                val attachments = attachmentDao.getAllSnapshot().filter { it.bookId == bookId }
+                if (attachments.isEmpty()) return@runCatching
+
+                if (book.statusEnum == ReadStatus.CURRENTLY_READING) {
+                    for (attachment in attachments) {
+                        val dest = LibraryFiles.fileFor(context, attachment.relativePath)
+                        if (!dest.exists()) {
+                            val localDoc = findLocalFile(tree, attachment.relativePath.split('/'))
+                            if (localDoc != null) copyLocalToFile(localDoc, dest)
+                        }
+                    }
+                } else {
+                    for (attachment in attachments) {
+                        val localFile = LibraryFiles.fileFor(context, attachment.relativePath)
+                        if (!localFile.exists()) continue
+                        val existingInSync = findLocalFile(tree, attachment.relativePath.split('/'))
+                        val backedUp = if (existingInSync != null) {
+                            true
+                        } else {
+                            runCatching {
+                                localFile.inputStream().use { input ->
+                                    openLocalOutput(tree, attachment.relativePath.split('/')).use { output ->
+                                        copyWithProgress(input, output) {}
+                                    }
+                                }
+                                true
+                            }.getOrDefault(false)
+                        }
+                        if (backedUp) {
+                            runCatching { localFile.delete() }
+                        }
+                    }
+                }
+
+                val books = bookDao.getAllBooksSnapshot()
+                val allAttachments = attachmentDao.getAllSnapshot()
+                writeLocalBytes(
+                    tree,
+                    listOf(MANIFEST_NAME),
+                    payload(books, allAttachments).toString().toByteArray(Charsets.UTF_8)
+                )
+            }
+        }
+    }
+
+    /** Downloads a single attachment from the sync folder into internal storage if missing. */
+    suspend fun ensureAttachmentCached(
+        preferences: UserPreferences,
+        attachment: AttachmentEntity
+    ): Boolean = withContext(Dispatchers.IO) {
+        val dest = LibraryFiles.fileFor(context, attachment.relativePath)
+        if (dest.exists()) return@withContext true
+        val tree = localTree(preferences) ?: return@withContext false
+        val localDoc = findLocalFile(tree, attachment.relativePath.split('/')) ?: return@withContext false
+        runCatching { copyLocalToFile(localDoc, dest) }.getOrDefault(false)
+    }
+
+    private fun pruneNonReadingLocalCache(
+        tree: DocumentFile,
+        attachments: List<AttachmentEntity>,
+        readingBookIds: Set<Long>
+    ) {
+        for (attachment in attachments) {
+            if (attachment.bookId in readingBookIds) continue
+            val localFile = LibraryFiles.fileFor(context, attachment.relativePath)
+            if (!localFile.exists()) continue
+            val backedUp = findLocalFile(tree, attachment.relativePath.split('/')) != null
+            if (backedUp) {
+                runCatching { localFile.delete() }
+            }
         }
     }
 
@@ -306,6 +418,9 @@ class LibrarySyncManager(
         put("series", book.series)
         put("seriesId", book.seriesId)
         if (book.seriesOrder != null) put("seriesOrder", book.seriesOrder) else put("seriesOrder", JSONObject.NULL)
+        put("readerServiceName", book.readerServiceName)
+        put("readerServiceFormat", book.readerServiceFormat)
+        put("readerServiceUrl", book.readerServiceUrl)
         put("updatedAt", book.updatedAt)
     }
 
@@ -347,6 +462,9 @@ class LibrarySyncManager(
             series = obj.optString("series", ""),
             seriesId = obj.optString("seriesId", ""),
             seriesOrder = order,
+            readerServiceName = obj.optString("readerServiceName", ""),
+            readerServiceFormat = obj.optString("readerServiceFormat", ""),
+            readerServiceUrl = obj.optString("readerServiceUrl", ""),
             updatedAt = obj.optLong("updatedAt", System.currentTimeMillis())
         )
     }

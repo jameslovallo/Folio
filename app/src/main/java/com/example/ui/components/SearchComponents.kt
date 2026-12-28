@@ -1,53 +1,62 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.R
 import com.example.data.model.BookEntity
 import com.example.data.model.BookFormat
 import com.example.data.model.ReadStatus
@@ -237,6 +246,31 @@ fun OnlineSearchResultCard(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+fun ModalFixedFooter(
+    onHeightChanged: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val sheetBg = BottomSheetDefaults.ContainerColor
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    0f to sheetBg.copy(alpha = 0f),
+                    0.30f to sheetBg.copy(alpha = 0.94f),
+                    1f to sheetBg
+                )
+            )
+            .onSizeChanged { onHeightChanged(it.height) }
+            .navigationBarsPadding()
+            .padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 16.dp),
+        content = content
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 fun SearchBookPreviewSheet(
     book: SearchBookResult,
     description: String,
@@ -250,28 +284,38 @@ fun SearchBookPreviewSheet(
     val metaColor = MaterialTheme.colorScheme.onSurfaceVariant
     val primary = MaterialTheme.colorScheme.primary
     val shelfCoverWidth = 96.dp
-    val currentStatus = existingBook?.statusEnum ?: ReadStatus.TO_READ
     val orderText = book.seriesOrder?.let { seriesOrderLabel(it) }.orEmpty()
     val seriesLine = buildList {
         if (book.series.isNotBlank()) add(book.series)
         if (orderText.isNotEmpty()) add(orderText)
     }.joinToString(" ")
+    var footerHeightPx by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    val footerHeightDp = with(density) { footerHeightPx.toDp() }
+    val isInLibrary = existingBook != null
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            // Same header layout as the library detail sheet: cover left, text beside, shelf below.
-            Box(modifier = Modifier.fillMaxWidth()) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .then(
+                        if (!isInLibrary) {
+                            Modifier.padding(bottom = if (footerHeightPx > 0) footerHeightDp + 12.dp else 104.dp)
+                        } else {
+                            Modifier
+                                .navigationBarsPadding()
+                                .padding(bottom = 24.dp)
+                        }
+                    ),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                // Same header layout as the library detail sheet: cover left, text beside, shelf below.
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier
@@ -297,8 +341,7 @@ fun SearchBookPreviewSheet(
                                 text = book.title,
                                 style = MaterialTheme.typography.headlineSmall,
                                 maxLines = 3,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(end = 28.dp)
+                                overflow = TextOverflow.Ellipsis
                             )
                             if (seriesLine.isNotEmpty()) {
                                 Text(
@@ -331,114 +374,105 @@ fun SearchBookPreviewSheet(
                     }
                     ShelfPlank()
                 }
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(end = 20.dp)
-                        .testTag("preview_close_button")
-                ) {
-                    Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.cd_close))
-                }
-            }
 
-            // Single horizontal option: change the library state (or add with a state).
-            var statusMenuExpanded by remember { mutableStateOf(false) }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.Top
-            ) {
-                Box {
-                    PreviewStatusButton(
-                        status = currentStatus,
-                        onClick = { statusMenuExpanded = true },
-                        modifier = Modifier.testTag("preview_status_button")
-                    )
-                    DropdownMenu(
-                        expanded = statusMenuExpanded,
-                        onDismissRequest = { statusMenuExpanded = false }
-                    ) {
-                        ReadStatus.entries.forEach { option ->
-                            DropdownMenuItem(
-                                text = { Text(option.label) },
-                                onClick = {
-                                    statusMenuExpanded = false
-                                    if (existingBook != null) {
-                                        onStatusChange(existingBook, option)
+                AnimatedVisibility(
+                    visible = isInLibrary,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically()
+                ) {
+                    val libraryBook = existingBook
+                    if (libraryBook != null) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            ReadStatus.entries.forEach { option ->
+                                val isSelected = libraryBook.statusEnum == option
+                                StackedActionButton(
+                                    icon = when (option) {
+                                        ReadStatus.CURRENTLY_READING -> Icons.AutoMirrored.Rounded.MenuBook
+                                        ReadStatus.READ -> Icons.Rounded.CheckCircle
+                                        ReadStatus.TO_READ -> Icons.Rounded.Bookmark
+                                        ReadStatus.DNF -> Icons.Rounded.Close
+                                    },
+                                    label = option.label,
+                                    onClick = { onStatusChange(libraryBook, option) },
+                                    tint = if (isSelected) {
+                                        MaterialTheme.colorScheme.primary
                                     } else {
-                                        onAdd(option, BookFormat.PRINT, false)
-                                    }
-                                }
-                            )
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("preview_status_${option.name.lowercase()}")
+                                )
+                            }
                         }
                     }
                 }
-            }
 
-            HorizontalDivider(
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                modifier = Modifier.padding(horizontal = 20.dp)
-            )
-
-            if (isLoadingDescription) {
-                LinearProgressIndicator(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp)
-                )
-            } else if (description.isNotBlank()) {
-                MarkdownText(
-                    text = description,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = metaColor,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp)
-                )
-            } else {
-                Text(
-                    text = "No description available.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = metaColor,
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                     modifier = Modifier.padding(horizontal = 20.dp)
                 )
+
+                if (isLoadingDescription) {
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp)
+                    )
+                } else if (description.isNotBlank()) {
+                    MarkdownText(
+                        text = description,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = metaColor,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp)
+                    )
+                } else {
+                    Text(
+                        text = "No description available.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = metaColor,
+                        modifier = Modifier.padding(horizontal = 20.dp)
+                    )
+                }
+            }
+
+            androidx.compose.animation.AnimatedVisibility(
+                visible = !isInLibrary,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier.align(Alignment.BottomCenter)
+            ) {
+                ModalFixedFooter(onHeightChanged = { footerHeightPx = it }) {
+                    Button(
+                        onClick = { onAdd(ReadStatus.TO_READ, BookFormat.PRINT, false) },
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .testTag("preview_add_to_library_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Add to Library",
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                    }
+                }
             }
         }
-    }
-}
-
-@Composable
-private fun PreviewStatusButton(
-    status: ReadStatus,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp)
-    ) {
-        Icon(
-            imageVector = when (status) {
-                ReadStatus.CURRENTLY_READING -> Icons.AutoMirrored.Rounded.MenuBook
-                ReadStatus.READ -> Icons.Rounded.CheckCircle
-                ReadStatus.TO_READ -> Icons.Rounded.Bookmark
-                ReadStatus.DNF -> Icons.Rounded.Close
-            },
-            contentDescription = null,
-            tint = LocalContentColor.current,
-            modifier = Modifier.size(24.dp)
-        )
-        Text(
-            text = status.label,
-            style = MaterialTheme.typography.labelSmall,
-            maxLines = 1
-        )
     }
 }

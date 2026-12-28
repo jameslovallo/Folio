@@ -52,6 +52,7 @@ import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import com.example.data.EpubParser
 import com.example.data.LibraryFiles
+import com.example.data.local.CsvFormat
 import com.example.data.model.AttachmentEntity
 import com.example.data.model.SearchFilter
 import com.example.playback.LocalMediaServer
@@ -69,9 +70,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private const val META_COVER_TITLE = "folio_cover_title"
-private const val META_COVER_AUTHOR = "folio_cover_author"
-private const val META_COVER_URL = "folio_cover_url"
+private const val META_COVER_TITLE = PlaybackService.META_COVER_TITLE
+private const val META_COVER_AUTHOR = PlaybackService.META_COVER_AUTHOR
+private const val META_COVER_URL = PlaybackService.META_COVER_URL
 
 @Composable
 fun FolioApp(viewModel: FolioViewModel) {
@@ -92,6 +93,7 @@ fun FolioApp(viewModel: FolioViewModel) {
     val isLoadingDescription by viewModel.isLoadingDescription.collectAsStateWithLifecycle()
     val lastImportResult by viewModel.lastImportResult.collectAsStateWithLifecycle()
     val matchSearchState by viewModel.matchSearchState.collectAsStateWithLifecycle()
+    val readingServicesState by viewModel.readingServicesState.collectAsStateWithLifecycle()
     val restoreAttachment by viewModel.restoreAttachment.collectAsStateWithLifecycle()
 
     var showAccount by rememberSaveable { mutableStateOf(false) }
@@ -147,10 +149,6 @@ fun FolioApp(viewModel: FolioViewModel) {
 
     LaunchedEffect(mediaController) {
         val controller = mediaController ?: return@LaunchedEffect
-        var tick = 0
-        var lastMediaId: Long? = null
-        var lastDurationMs = 0L
-        var endCleared = false
         while (true) {
             val mediaId = controller.currentMediaItem?.mediaId?.toLongOrNull()
             val playing = controller.isPlaying
@@ -173,12 +171,6 @@ fun FolioApp(viewModel: FolioViewModel) {
                         .orEmpty()
                     currentAudioCoverUrl = metadata?.extras?.getString(META_COVER_URL).orEmpty()
                 }
-                if (lastMediaId != null && lastMediaId != mediaId) {
-                    // The previous track finished and the next one started.
-                    viewModel.updateAudioProgress(lastMediaId, lastDurationMs, lastDurationMs)
-                }
-                lastMediaId = mediaId
-                lastDurationMs = dur
                 nowPlayingAttachmentId = mediaId
                 val liveBookId = allAttachments.firstOrNull { it.id == mediaId }?.bookId
                 if (liveBookId != null && liveBookId != currentAudioBookId) {
@@ -195,23 +187,7 @@ fun FolioApp(viewModel: FolioViewModel) {
                         )
                     }
                 }
-                if (tick % 10 == 0 && (playing || pos > 0L)) {
-                    viewModel.updateAudioProgress(mediaId, pos, dur)
-                }
-            } else {
-                lastMediaId = null
             }
-            val ended = controller.playbackState == androidx.media3.common.Player.STATE_ENDED
-            if (ended && lastMediaId != null) {
-                if (!endCleared) {
-                    viewModel.updateAudioProgress(lastMediaId!!, lastDurationMs, lastDurationMs)
-                    viewModel.setLastAudioAttachment(0L)
-                    endCleared = true
-                }
-            } else {
-                endCleared = false
-            }
-            tick++
             delay(500)
         }
     }
@@ -258,6 +234,7 @@ fun FolioApp(viewModel: FolioViewModel) {
                 putString(META_COVER_AUTHOR, book?.primaryAuthor.orEmpty())
                 putString(META_COVER_URL, book?.effectiveCoverUrl.orEmpty())
             }
+            val artworkUri = book?.effectiveCoverUrl?.takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
             MediaItem.Builder()
                 .setMediaId(track.id.toString())
                 .setUri(Uri.fromFile(trackFile))
@@ -266,6 +243,9 @@ fun FolioApp(viewModel: FolioViewModel) {
                     MediaMetadata.Builder()
                         .setTitle(title)
                         .setArtist(subtitle)
+                        .setAlbumTitle(book?.series?.ifBlank { null })
+                        .setArtworkUri(artworkUri)
+                        .setMediaType(MediaMetadata.MEDIA_TYPE_AUDIO_BOOK)
                         .setExtras(extras)
                         .build()
                 )
@@ -299,20 +279,10 @@ fun FolioApp(viewModel: FolioViewModel) {
 
     fun seekWithinBook(deltaMs: Long) {
         val controller = mediaController ?: return
-        val dur = controller.duration.takeIf { it > 0L } ?: Long.MAX_VALUE
-        val target = controller.currentPosition.coerceAtLeast(0L) + deltaMs
-        when {
-            target < 0L -> {
-                if (controller.hasPreviousMediaItem()) {
-                    controller.seekTo(controller.currentMediaItemIndex - 1, 0L)
-                } else {
-                    controller.seekTo(0L)
-                }
-            }
-            target > dur && controller.hasNextMediaItem() -> {
-                controller.seekTo(controller.currentMediaItemIndex + 1, (target - dur).coerceAtLeast(0L))
-            }
-            else -> controller.seekTo(target.coerceAtMost(dur))
+        if (deltaMs < 0L) {
+            controller.seekBack()
+        } else {
+            controller.seekForward()
         }
         positionMs = controller.currentPosition.coerceAtLeast(0L)
     }
@@ -322,13 +292,34 @@ fun FolioApp(viewModel: FolioViewModel) {
         editingBookId = null
         if (attachment.isAudio) {
             val target = if (resumeAudio) resumeAudioAttachment(attachment.bookId) ?: attachment else attachment
-            startAudio(target, autoPlay)
+            if (viewModel.attachmentFile(target).exists()) {
+                startAudio(target, autoPlay)
+            } else {
+                scope.launch {
+                    snackbarHostState.showSnackbar("Loading ${target.displayName}…", duration = SnackbarDuration.Short)
+                    val cached = viewModel.ensureAttachmentCached(target)
+                    if (cached) {
+                        startAudio(target, autoPlay)
+                    } else {
+                        snackbarHostState.showSnackbar("Could not find ${target.displayName} in sync folder")
+                    }
+                }
+            }
         } else {
             val book = libraryState.allBooks.find { it.id == attachment.bookId }
             val title = book?.title ?: attachment.displayName
             scope.launch {
+                val file = viewModel.attachmentFile(attachment)
+                if (!file.exists()) {
+                    snackbarHostState.showSnackbar("Loading ${attachment.displayName}…", duration = SnackbarDuration.Short)
+                    val cached = viewModel.ensureAttachmentCached(attachment)
+                    if (!cached) {
+                        snackbarHostState.showSnackbar("Could not find ${attachment.displayName} in sync folder")
+                        return@launch
+                    }
+                }
                 val pages = withContext(Dispatchers.IO) {
-                    EpubParser.parse(viewModel.attachmentFile(attachment))
+                    EpubParser.parse(file)
                 }
                 if (pages.isEmpty()) {
                     snackbarHostState.showSnackbar("Could not read ${attachment.displayName}")
@@ -351,10 +342,16 @@ fun FolioApp(viewModel: FolioViewModel) {
         openAttachment(attachment, resumeAudio = true, autoPlay = false)
     }
 
-    // Zero-permission SAF launchers for StoryGraph CSV import & export
+    // Zero-permission SAF launchers for StoryGraph / Goodreads CSV import & export
+    var pendingImportFormat by remember { mutableStateOf<CsvFormat?>(null) }
+    var pendingExportFormat by remember { mutableStateOf(CsvFormat.STORYGRAPH) }
+    var pendingPullAfterFolderPick by remember { mutableStateOf(false) }
+
     val importCsvLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
+        val hint = pendingImportFormat
+        pendingImportFormat = null
         if (uri != null) {
             scope.launch {
                 val content = withContext(Dispatchers.IO) {
@@ -363,7 +360,7 @@ fun FolioApp(viewModel: FolioViewModel) {
                     }.getOrNull()
                 }
                 if (!content.isNullOrBlank()) {
-                    viewModel.importCsvText(content)
+                    viewModel.importCsvText(content, hint)
                 } else {
                     snackbarHostState.showSnackbar("Could not read selected CSV file.")
                 }
@@ -374,9 +371,10 @@ fun FolioApp(viewModel: FolioViewModel) {
     val exportCsvLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/csv")
     ) { uri ->
+        val format = pendingExportFormat
         if (uri != null) {
             scope.launch {
-                val csv = viewModel.generateExportCsv()
+                val csv = viewModel.generateExportCsv(format)
                 val ok = withContext(Dispatchers.IO) {
                     runCatching {
                         context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(csv) }
@@ -384,7 +382,7 @@ fun FolioApp(viewModel: FolioViewModel) {
                     }.getOrDefault(false)
                 }
                 snackbarHostState.showSnackbar(
-                    if (ok) "Exported StoryGraph CSV successfully" else "Failed to save CSV file"
+                    if (ok) "Exported ${format.label} CSV successfully" else "Failed to save CSV file"
                 )
             }
         }
@@ -406,6 +404,8 @@ fun FolioApp(viewModel: FolioViewModel) {
     val localFolderLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
     ) { uri ->
+        val shouldPull = pendingPullAfterFolderPick
+        pendingPullAfterFolderPick = false
         if (uri != null) {
             runCatching {
                 context.contentResolver.takePersistableUriPermission(
@@ -413,15 +413,21 @@ fun FolioApp(viewModel: FolioViewModel) {
                     Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                 )
             }
-            viewModel.setLocalSyncFolder(uri.toString())
+            if (shouldPull) {
+                viewModel.setLocalSyncFolderAndPull(uri.toString())
+            } else {
+                viewModel.setLocalSyncFolder(uri.toString())
+            }
         }
     }
 
-    val launchImport = {
+    val launchImport = { format: CsvFormat ->
+        pendingImportFormat = format
         importCsvLauncher.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "*/*"))
     }
-    val launchExport = {
-        exportCsvLauncher.launch("storygraph_folio_export.csv")
+    val launchExport = { format: CsvFormat ->
+        pendingExportFormat = format
+        exportCsvLauncher.launch(format.defaultFileName)
     }
 
     LaunchedEffect(viewModel) {
@@ -440,11 +446,11 @@ fun FolioApp(viewModel: FolioViewModel) {
                 is UiEvent.CsvReadyToShare -> {
                     val sendIntent = Intent(Intent.ACTION_SEND).apply {
                         type = "text/csv"
-                        putExtra(Intent.EXTRA_SUBJECT, "StoryGraph Library Export")
+                        putExtra(Intent.EXTRA_SUBJECT, "${event.format.label} Library Export")
                         putExtra(Intent.EXTRA_TEXT, event.csvContent)
                     }
                     runCatching {
-                        context.startActivity(Intent.createChooser(sendIntent, "Share StoryGraph CSV"))
+                        context.startActivity(Intent.createChooser(sendIntent, "Share ${event.format.label} CSV"))
                     }
                 }
             }
@@ -483,8 +489,9 @@ fun FolioApp(viewModel: FolioViewModel) {
                             isImporting = libraryState.isImporting,
                             lastImportResult = lastImportResult,
                             preferences = preferences,
-                            onImportCsvFile = launchImport,
-                            onPasteCsvImport = viewModel::importCsvText,
+                            onImportCsvFile = { launchImport(CsvFormat.STORYGRAPH) },
+                            onImportGoodreadsCsv = { launchImport(CsvFormat.GOODREADS) },
+                            onPasteCsvImport = { raw -> viewModel.importCsvText(raw, null) },
                             onExportCsvFile = launchExport,
                             onShareCsv = viewModel::shareExportCsv,
                             onDismissImportResult = viewModel::dismissImportResult,
@@ -492,7 +499,10 @@ fun FolioApp(viewModel: FolioViewModel) {
                             lastLibrarySync = preferences.lastLibrarySync,
                             isSyncing = isSyncing,
                             syncProgress = syncProgress,
-                            onPickLocalFolder = { localFolderLauncher.launch(null) },
+                            onPickLocalFolder = {
+                                pendingPullAfterFolderPick = false
+                                localFolderLauncher.launch(null)
+                            },
                             onPushLibrary = viewModel::pushLibrary,
                             onPullLibrary = viewModel::pullLibrary,
                             onClearLibrary = viewModel::clearLibrary,
@@ -558,12 +568,12 @@ fun FolioApp(viewModel: FolioViewModel) {
                                 viewModel.matchSeriesToTarget(books, targetSeries, targetSeriesId)
                             },
                             onCoverLoadFailed = viewModel::onCoverLoadFailed,
-                            onAddManualBook = {
-                                detailFromSearch = false
-                                editingBookId = null
-                                editorVisible = true
+                            onImportLocalFolder = {
+                                pendingPullAfterFolderPick = true
+                                localFolderLauncher.launch(null)
                             },
-                            onImportCsv = launchImport
+                            onImportStoryGraphCsv = { launchImport(CsvFormat.STORYGRAPH) },
+                            onImportGoodreadsCsv = { launchImport(CsvFormat.GOODREADS) }
                         )
                         }
                     }
@@ -677,6 +687,7 @@ fun FolioApp(viewModel: FolioViewModel) {
             isAttachingFiles = isAttachingFiles,
             attachProgress = attachProgress,
             matchSearchState = matchSearchState,
+            readingServicesState = readingServicesState,
             onDismiss = {
                 viewModel.clearMatchSearch()
                 editorVisible = false
@@ -689,7 +700,7 @@ fun FolioApp(viewModel: FolioViewModel) {
             onProgressChange = { book, delta ->
                 viewModel.incrementProgress(book, delta)
             },
-                        onLookupSeries = { book, onComplete -> viewModel.lookupSeriesForBook(book, onComplete) },
+            onLookupSeries = { book, onComplete -> viewModel.lookupSeriesForBook(book, onComplete) },
             onLookupDescription = { book, onComplete -> viewModel.lookupBookDescription(book, onComplete) },
             onSearchMatchCandidates = viewModel::searchMatchCandidates,
             onClearMatchSearch = viewModel::clearMatchSearch,
@@ -726,7 +737,22 @@ fun FolioApp(viewModel: FolioViewModel) {
                 attachFilesLauncher.launch(arrayOf("*/*"))
             },
             onRemoveAttachment = { attachment -> viewModel.removeAttachment(attachment) },
-            onOpenAttachment = { attachment -> openAttachment(attachment) },
+            onOpenAttachment = { attachment -> openAttachment(attachment, resumeAudio = true) },
+            onLoadReadingServices = viewModel::loadReadingServices,
+            onConnectReaderService = viewModel::connectReaderService,
+            onClearReaderService = viewModel::clearReaderService,
+            onOpenReaderLink = { url ->
+                val opened = runCatching {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                    context.startActivity(intent)
+                    true
+                }.getOrDefault(false)
+                if (!opened) {
+                    scope.launch {
+                        snackbarHostState.showSnackbar("Couldn't open link")
+                    }
+                }
+            },
             onDelete = if (activeEditingBook != null) {
                 { target ->
                     viewModel.clearMatchSearch()
