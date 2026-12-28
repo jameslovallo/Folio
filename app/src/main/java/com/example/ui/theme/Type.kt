@@ -1,15 +1,37 @@
 package com.example.ui.theme
 
 import androidx.compose.material3.Typography
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
 
-val AliceFontFamily = FontFamily(
-    Font(R.font.alice, FontWeight.Normal)
+@OptIn(ExperimentalTextApi::class)
+val RobotoSlabFontFamily = FontFamily(
+    Font(
+        R.font.roboto_slab,
+        FontWeight.Normal,
+        variationSettings = FontVariation.Settings(FontVariation.weight(400))
+    ),
+    Font(
+        R.font.roboto_slab,
+        FontWeight.Medium,
+        variationSettings = FontVariation.Settings(FontVariation.weight(500))
+    ),
+    Font(
+        R.font.roboto_slab,
+        FontWeight.SemiBold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(600))
+    ),
+    Font(
+        R.font.roboto_slab,
+        FontWeight.Bold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(700))
+    )
 )
 
 
@@ -22,48 +44,48 @@ val PlusJakartaSansFontFamily = FontFamily(
 
 val FolioTypography = Typography(
     displayLarge = TextStyle(
-        fontFamily = AliceFontFamily,
-        fontWeight = FontWeight.Normal,
+        fontFamily = RobotoSlabFontFamily,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 44.sp,
         lineHeight = 50.sp,
         letterSpacing = (-1.0).sp
     ),
     displayMedium = TextStyle(
-        fontFamily = AliceFontFamily,
-        fontWeight = FontWeight.Normal,
+        fontFamily = RobotoSlabFontFamily,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 36.sp,
         lineHeight = 42.sp,
         letterSpacing = (-0.5).sp
     ),
     displaySmall = TextStyle(
-        fontFamily = AliceFontFamily,
-        fontWeight = FontWeight.Normal,
+        fontFamily = RobotoSlabFontFamily,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 30.sp,
         lineHeight = 36.sp,
         letterSpacing = (-0.25).sp
     ),
     headlineLarge = TextStyle(
-        fontFamily = AliceFontFamily,
-        fontWeight = FontWeight.Normal,
+        fontFamily = RobotoSlabFontFamily,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 28.sp,
         lineHeight = 34.sp,
         letterSpacing = (-0.25).sp
     ),
     headlineMedium = TextStyle(
-        fontFamily = AliceFontFamily,
-        fontWeight = FontWeight.Normal,
+        fontFamily = RobotoSlabFontFamily,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 24.sp,
         lineHeight = 30.sp
     ),
     headlineSmall = TextStyle(
-        fontFamily = AliceFontFamily,
-        fontWeight = FontWeight.Normal,
+        fontFamily = RobotoSlabFontFamily,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 20.sp,
         lineHeight = 26.sp
     ),
     titleLarge = TextStyle(
-        fontFamily = AliceFontFamily,
-        fontWeight = FontWeight.Normal,
+        fontFamily = RobotoSlabFontFamily,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 19.sp,
         lineHeight = 25.sp
     ),
