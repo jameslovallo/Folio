@@ -49,11 +49,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -87,6 +84,11 @@ fun formatPlayerTime(ms: Long): String {
     }
 }
 
+private val PlayerInactiveTrackHeight = 4.dp
+private val PlayerInactiveTrackGap = 4.dp
+private val PlayerInactiveInsideCorner = 2.dp
+private const val PlayerInactiveTrackAlpha = 0.18f
+
 @Composable
 fun MiniPlayerBar(
     title: String,
@@ -102,11 +104,6 @@ fun MiniPlayerBar(
     onExpand: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    // Same explicit container color as the full player so the bar never
-    // changes tone between the restored player and the mini player.
-    val barColor = MaterialTheme.colorScheme.surfaceContainer
-    val screenBackground = MaterialTheme.colorScheme.background
-    val scrimHeight = 148.dp
     val startPadding = 14.dp
     val endPadding = 8.dp
     val topPadding = 12.dp
@@ -116,11 +113,6 @@ fun MiniPlayerBar(
     val buttonSize = 48.dp
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-    // Fade shelves into the screen background with two stops only.
-    val scrimBrush = Brush.verticalGradient(
-        0f to Color.Transparent,
-        1f to screenBackground
-    )
     // Same label format as the shelves: series · authors.
     val metaLabel = authorLabel.ifBlank { subtitle }
     val shelfLabel = buildAnnotatedString {
@@ -143,29 +135,29 @@ fun MiniPlayerBar(
             .fillMaxWidth()
             .testTag("mini_player_bar"),
         content = {
-            // Layer 0: fade the shelves out above the bar.
-            Box(
+            // Layer 0: M3E docked bar surface container and tap target.
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                contentColor = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(scrimHeight)
-                    .drawBehind { drawRect(brush = scrimBrush, size = size) }
-            )
-            // Layer 1: opaque bar background and tap target.
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .drawBehind { drawRect(color = barColor) }
                     .clickable(onClick = onExpand)
-            )
-            // Layer 2: larger book cover, bottom-aligned.
+            ) {}
+            // Layer 1: larger book cover, bottom-aligned and overhanging the top edge.
             PlayerBookCover(
                 title = coverTitle.ifBlank { title },
                 author = coverAuthor,
                 coverUrl = coverUrl,
                 cornerRadius = 3.dp,
-                modifier = Modifier.width(coverWidth)
+                modifier = Modifier
+                    .width(coverWidth)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onExpand
+                    )
             )
-            // Layer 3: text and play button row above a full-width progress bar.
+            // Layer 2: text and play button row above a full-width progress bar.
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -178,6 +170,7 @@ fun MiniPlayerBar(
                                 fontFamily = LoraFontFamily,
                                 fontWeight = FontWeight.Bold
                             ),
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -199,6 +192,7 @@ fun MiniPlayerBar(
                         Icon(
                             imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = if (isPlaying) "Pause" else "Play",
+                            tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(32.dp)
                         )
                     }
@@ -208,10 +202,13 @@ fun MiniPlayerBar(
                     modifier = Modifier
                         .padding(top = 8.dp, end = (startPadding - endPadding).coerceAtLeast(0.dp))
                         .fillMaxWidth()
-                        .height(3.dp)
+                        .height(PlayerInactiveTrackHeight)
                         .clip(CircleShape),
                     color = MaterialTheme.colorScheme.primary,
-                    trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)
+                    trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = PlayerInactiveTrackAlpha),
+                    strokeCap = StrokeCap.Round,
+                    gapSize = PlayerInactiveTrackGap,
+                    drawStopIndicator = {}
                 )
             }
         }
@@ -225,21 +222,21 @@ fun MiniPlayerBar(
         val coverWidthPx = coverWidth.roundToPx()
         val navPx = navBarBottom.roundToPx()
         val coverLowerPx = 4.dp.roundToPx()
-        val scrimPx = scrimHeight.roundToPx()
         val rightWidthPx = (width - startPx - coverWidthPx - gapPx - endPx).coerceAtLeast(0)
 
-        val cover = measurables[2].measure(Constraints.fixedWidth(coverWidthPx))
-        val content = measurables[3].measure(Constraints.fixedWidth(rightWidthPx))
+        val cover = measurables[1].measure(Constraints.fixedWidth(coverWidthPx))
+        val content = measurables[2].measure(Constraints.fixedWidth(rightWidthPx))
         val barContentHeight = topPx + content.height + bottomPx
         val barHeight = barContentHeight + navPx
-        val scrim = measurables[0].measure(Constraints.fixed(width, scrimPx))
-        val bar = measurables[1].measure(Constraints.fixed(width, barHeight))
+        val coverTopAboveContentBottom = cover.height - coverLowerPx
+        val contentOffsetFromBarTop = barContentHeight - bottomPx
+        val coverOverhangTop = (coverTopAboveContentBottom - contentOffsetFromBarTop).coerceAtLeast(0)
+        val bar = measurables[0].measure(Constraints.fixed(width, barHeight))
 
-        layout(width, scrimPx + barHeight) {
-            scrim.place(0, 0)
-            bar.place(0, scrimPx)
+        layout(width, coverOverhangTop + barHeight) {
+            bar.place(0, coverOverhangTop)
             // The progress bar bottom and the cover bottom share this line.
-            val contentBottom = scrimPx + barContentHeight - bottomPx
+            val contentBottom = coverOverhangTop + contentOffsetFromBarTop
             cover.place(startPx, contentBottom - cover.height + coverLowerPx)
             content.place(startPx + coverWidthPx + gapPx, contentBottom - content.height)
         }
@@ -398,19 +395,19 @@ fun FullPlayerOverlay(
             val sliderValue = if (dragging) dragValue else progress
             val sliderInteractionSource = remember { MutableInteractionSource() }
             val activeTrackColor = MaterialTheme.colorScheme.primary
-            val inactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)
+            val inactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = PlayerInactiveTrackAlpha)
             val trackHeight by animateDpAsState(
-                targetValue = if (seeking) 16.dp else 4.dp,
+                targetValue = if (seeking) 16.dp else PlayerInactiveTrackHeight,
                 animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
                 label = "seek_track_height"
             )
             val thumbGap by animateDpAsState(
-                targetValue = if (seeking) 6.dp else 0.dp,
+                targetValue = if (seeking) 6.dp else PlayerInactiveTrackGap / 2,
                 animationSpec = spring(dampingRatio = 0.8f, stiffness = 420f),
                 label = "seek_thumb_gap"
             )
             val trackInsideCorner by animateDpAsState(
-                targetValue = if (seeking) 2.dp else 0.dp,
+                targetValue = if (seeking) 2.dp else PlayerInactiveInsideCorner,
                 animationSpec = spring(dampingRatio = 0.8f, stiffness = 420f),
                 label = "seek_track_inside_corner"
             )

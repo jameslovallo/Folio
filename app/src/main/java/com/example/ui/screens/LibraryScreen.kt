@@ -72,7 +72,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -99,7 +98,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -149,7 +147,8 @@ private data class HeaderTitleTransition(
     val outgoingTitle: String,
     val incomingTitle: String,
     val progress: Float,
-    val rawTextTopPx: Int
+    val rawTextTopPx: Int,
+    val collapseProgress: Float = 0f
 )
 
 @Composable
@@ -244,10 +243,11 @@ fun LibraryScreen(
         val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val libraryListState = rememberLazyListState()
         val searchListState = rememberLazyListState()
-        val headerHeight = 72.dp
-        val defaultHeaderHeightPx = with(density) { headerHeight.roundToPx() }
+        val expandedHeaderHeight = 72.dp
+        val collapsedHeaderHeight = 56.dp
+        val expandedHeaderHeightPx = with(density) { expandedHeaderHeight.roundToPx() }
+        val collapsedHeaderHeightPx = with(density) { collapsedHeaderHeight.roundToPx() }
         val headingLineHeightPx = with(density) { MaterialTheme.typography.headlineMedium.lineHeight.roundToPx() }
-        var titleSlotHeightPx by remember { mutableIntStateOf(defaultHeaderHeightPx) }
 
         val readingTopPad = 20.dp
         val nextSectionTopPad = 14.dp
@@ -282,13 +282,12 @@ fun LibraryScreen(
             }
         }
 
-        val headerTransition by remember(headerSections, titleSlotHeightPx, headingLineHeightPx) {
+        val headerTransition by remember(headerSections, collapsedHeaderHeightPx, headingLineHeightPx) {
             derivedStateOf {
                 val visibleByKey = libraryListState.layoutInfo.visibleItemsInfo.associateBy { it.key }
                 val firstIdx = libraryListState.firstVisibleItemIndex
-                val h = titleSlotHeightPx.coerceAtLeast(1)
-                val centeredTop = ((h - headingLineHeightPx) / 2).coerceAtLeast(0)
-                val pushDistance = (h - centeredTop).coerceAtLeast(1)
+                val collapsedCenteredTop = ((collapsedHeaderHeightPx - headingLineHeightPx) / 2).coerceAtLeast(0)
+                val pushDistance = (collapsedHeaderHeightPx - collapsedCenteredTop).coerceAtLeast(1)
 
                 var activePos = -1
                 var activeTextTop = Int.MIN_VALUE
@@ -312,7 +311,8 @@ fun LibraryScreen(
                         outgoingTitle = "Folio",
                         incomingTitle = "Folio",
                         progress = 1f,
-                        rawTextTopPx = Int.MAX_VALUE
+                        rawTextTopPx = Int.MAX_VALUE,
+                        collapseProgress = 0f
                     )
                 } else {
                     val prev = if (activePos == 0) "Folio" else headerSections[activePos - 1].title
@@ -326,7 +326,8 @@ fun LibraryScreen(
                         outgoingTitle = prev,
                         incomingTitle = curr,
                         progress = progress,
-                        rawTextTopPx = activeTextTop
+                        rawTextTopPx = activeTextTop,
+                        collapseProgress = if (activePos == 0) progress else 1f
                     )
                 }
             }
@@ -359,14 +360,14 @@ fun LibraryScreen(
                 isSearchActive = isSearchActive,
                 searchQuery = searchQuery,
                 transition = if (books.isEmpty()) {
-                    HeaderTitleTransition("Folio", "Folio", 1f, Int.MAX_VALUE)
+                    HeaderTitleTransition("Folio", "Folio", 1f, Int.MAX_VALUE, collapseProgress = 0f)
                 } else {
                     headerTransition
                 },
-                headerHeight = headerHeight,
-                titleSlotHeightPx = titleSlotHeightPx,
+                collapsedHeaderHeight = collapsedHeaderHeight,
+                expandedHeaderHeightPx = expandedHeaderHeightPx,
+                collapsedHeaderHeightPx = collapsedHeaderHeightPx,
                 headingLineHeightPx = headingLineHeightPx,
-                onSlotHeightChanged = { if (it > 0) titleSlotHeightPx = it },
                 focusRequester = focusRequester,
                 onSearchQueryChange = onSearchQueryChange,
                 onSubmitSearch = {
@@ -1016,10 +1017,10 @@ private fun LibraryFixedHeader(
     isSearchActive: Boolean,
     searchQuery: String,
     transition: HeaderTitleTransition,
-    headerHeight: Dp,
-    titleSlotHeightPx: Int,
+    collapsedHeaderHeight: Dp,
+    expandedHeaderHeightPx: Int,
+    collapsedHeaderHeightPx: Int,
     headingLineHeightPx: Int,
-    onSlotHeightChanged: (Int) -> Unit,
     focusRequester: FocusRequester,
     onSearchQueryChange: (String) -> Unit,
     onSubmitSearch: () -> Unit,
@@ -1028,6 +1029,12 @@ private fun LibraryFixedHeader(
     onOpenAccount: () -> Unit,
     dividerAlpha: Float
 ) {
+    val density = LocalDensity.current
+    val currentHeaderHeightPx = (
+        expandedHeaderHeightPx + (collapsedHeaderHeightPx - expandedHeaderHeightPx) * transition.collapseProgress
+    ).coerceAtLeast(collapsedHeaderHeightPx.toFloat())
+    val currentHeaderHeight = with(density) { currentHeaderHeightPx.toDp() }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1042,7 +1049,7 @@ private fun LibraryFixedHeader(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = headerHeight)
+                        .heightIn(min = collapsedHeaderHeight)
                         .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -1094,7 +1101,7 @@ private fun LibraryFixedHeader(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(headerHeight)
+                        .height(currentHeaderHeight)
                         .padding(start = 20.dp, end = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -1102,20 +1109,18 @@ private fun LibraryFixedHeader(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(headerHeight)
-                            .clipToBounds()
-                            .onSizeChanged { onSlotHeightChanged(it.height) },
+                            .height(currentHeaderHeight)
+                            .clipToBounds(),
                         contentAlignment = Alignment.CenterStart
                     ) {
                         val isTransitioning = transition.progress < 1f &&
                             transition.outgoingTitle != transition.incomingTitle
-                        val slotH = titleSlotHeightPx.coerceAtLeast(1).toFloat()
 
                         if (isTransitioning) {
                             HeaderTitleLabel(
                                 title = transition.outgoingTitle,
                                 modifier = Modifier.graphicsLayer {
-                                    translationY = -transition.progress * slotH
+                                    translationY = -transition.progress * currentHeaderHeightPx
                                 }
                             )
                         }
@@ -1123,9 +1128,13 @@ private fun LibraryFixedHeader(
                             title = transition.incomingTitle,
                             modifier = Modifier.graphicsLayer {
                                 if (isTransitioning) {
-                                    val centeredTop = ((slotH - headingLineHeightPx) / 2f).coerceAtLeast(0f)
-                                    val travel = (slotH - centeredTop).coerceAtLeast(1f)
-                                    translationY = (1f - transition.progress) * travel
+                                    val centeredTop = ((currentHeaderHeightPx - headingLineHeightPx) / 2f).coerceAtLeast(0f)
+                                    val rawTop = transition.rawTextTopPx
+                                    translationY = if (rawTop == Int.MIN_VALUE) {
+                                        0f
+                                    } else {
+                                        (currentHeaderHeightPx + rawTop.toFloat() - centeredTop).coerceAtLeast(0f)
+                                    }
                                 } else {
                                     translationY = 0f
                                 }
