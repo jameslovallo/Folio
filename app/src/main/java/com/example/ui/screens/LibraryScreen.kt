@@ -75,7 +75,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -85,14 +84,8 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -1339,12 +1332,26 @@ private fun ShelfBookCell(
 private val BookmarkRibbonShape = GenericShape { size, _ ->
     val w = size.width
     val h = size.height
-    val notchDepth = (h * 0.24f).coerceAtMost(w * 0.42f)
+    val notchDepth = (h * 0.13f).coerceAtMost(w * 0.24f)
+    val halfW = w / 2f
+    val apexY = h - notchDepth
+    val edgeLen = kotlin.math.hypot(halfW, notchDepth)
+    val ux = halfW / edgeLen
+    val uy = notchDepth / edgeLen
+    val r = minOf(w * 0.11f, notchDepth * 0.45f, h * 0.12f)
+
     moveTo(0f, 0f)
     lineTo(w, 0f)
-    lineTo(w, h)
-    lineTo(w / 2f, h - notchDepth)
-    lineTo(0f, h)
+    lineTo(w, h - r)
+    // Bottom-right point
+    quadraticBezierTo(w, h, w - r * ux, h - r * uy)
+    lineTo(halfW + r * ux, apexY + r * uy)
+    // Center notch point
+    quadraticBezierTo(halfW, apexY, halfW - r * ux, apexY + r * uy)
+    lineTo(r * ux, h - r * uy)
+    // Bottom-left point
+    quadraticBezierTo(0f, h, 0f, h - r)
+    lineTo(0f, 0f)
     close()
 }
 
@@ -1358,57 +1365,22 @@ private fun SeriesBookmarkRibbon(
     } else {
         seriesOrder.toString()
     }
-    // Balanced neutral mid-gray fill with high-contrast label and crisp outline
-    // so the ribbon reads cleanly over dark, light, and brightly colored covers.
-    val isDarkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val ribbonFill = lerp(
-        MaterialTheme.colorScheme.surface,
-        MaterialTheme.colorScheme.onSurface,
-        if (isDarkSurface) 0.30f else 0.70f
-    )
-    val ribbonContent = if (isDarkSurface) {
-        MaterialTheme.colorScheme.onSurface
-    } else {
-        MaterialTheme.colorScheme.surface
-    }
-    val ribbonOutline = ribbonContent.copy(alpha = 0.75f)
+    // Label over cover art: light surface container with dark on-surface text.
+    val ribbonFill = MaterialTheme.colorScheme.surfaceContainerLowest
+    val ribbonContent = MaterialTheme.colorScheme.onSurface
     Box(
         contentAlignment = Alignment.TopCenter,
         modifier = modifier
             .shadow(
-                elevation = 3.dp,
+                elevation = 1.5.dp,
                 shape = BookmarkRibbonShape,
-                ambientColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.45f),
-                spotColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.50f)
+                ambientColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.20f),
+                spotColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.24f)
             )
             .clip(BookmarkRibbonShape)
             .background(ribbonFill)
-            .drawWithContent {
-                drawContent()
-                val w = size.width
-                val h = size.height
-                val notchDepth = (h * 0.24f).coerceAtMost(w * 0.42f)
-                val strokeWidth = 1.dp.toPx()
-                val inset = strokeWidth / 2f
-                val outlinePath = Path().apply {
-                    moveTo(inset, 0f)
-                    lineTo(inset, h - inset)
-                    lineTo(w / 2f, h - notchDepth - inset)
-                    lineTo(w - inset, h - inset)
-                    lineTo(w - inset, 0f)
-                }
-                drawPath(
-                    path = outlinePath,
-                    color = ribbonOutline,
-                    style = Stroke(
-                        width = strokeWidth,
-                        cap = StrokeCap.Butt,
-                        join = StrokeJoin.Miter
-                    )
-                )
-            }
             .widthIn(min = 24.dp)
-            .padding(start = 5.dp, end = 5.dp, top = 4.dp, bottom = 10.dp)
+            .padding(start = 5.dp, end = 5.dp, top = 4.dp, bottom = 8.dp)
     ) {
         Text(
             text = label,
