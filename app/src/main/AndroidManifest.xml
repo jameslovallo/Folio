@@ -8,6 +8,15 @@
 
     <queries>
         <provider android:authorities="androidx.car.app.connection" />
+        <package android:name="com.google.android.apps.books" />
+        <package android:name="com.amazon.kindle" />
+        <package android:name="com.kobobooks.android" />
+        <package android:name="com.overdrive.mobile.android.libby" />
+        <package android:name="com.audible.application" />
+        <package android:name="com.spotify.music" />
+        <package android:name="fm.libro.librofm" />
+        <package android:name="bn.ereader" />
+        <package android:name="com.amazon.mShop.android.shopping" />
     </queries>
 
     <application

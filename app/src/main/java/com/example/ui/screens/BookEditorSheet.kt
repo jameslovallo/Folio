@@ -86,7 +86,9 @@ import com.example.ui.SearchUiState
 import com.example.ui.components.BookCoverArt
 import com.example.ui.components.MarkdownText
 import com.example.ui.components.ModalFixedFooter
+import com.example.ui.components.ServiceAppIcon
 import com.example.ui.components.ShelfPlank
+import com.example.ui.components.serviceFormatFromLabel
 import kotlin.math.roundToInt
 
 private enum class BookSheetMode {
@@ -531,12 +533,14 @@ private fun BookDetailContent(
                                 .height(52.dp)
                                 .testTag("detail_open_service_button")
                         ) {
-                            Icon(
-                                imageVector = if (isAudio) Icons.Rounded.Headphones else Icons.AutoMirrored.Rounded.MenuBook,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp)
+                            ServiceAppIcon(
+                                serviceName = book.readerServiceName,
+                                format = serviceFormatFromLabel(book.readerServiceFormat),
+                                size = 24.dp,
+                                cornerRadius = 6.dp,
+                                fallbackTint = LocalContentColor.current
                             )
-                            Spacer(Modifier.width(8.dp))
+                            Spacer(Modifier.width(10.dp))
                             Text(
                                 text = if (isAudio) "Listen on ${book.readerServiceName}" else "Read on ${book.readerServiceName}",
                                 style = MaterialTheme.typography.titleSmall,
@@ -741,11 +745,6 @@ private fun ReadingServiceOptionRow(
     } else {
         null
     }
-    val formatIcon = when (option.format) {
-        ServiceFormat.EBOOK -> Icons.AutoMirrored.Rounded.MenuBook
-        ServiceFormat.AUDIOBOOK -> Icons.Rounded.Headphones
-        ServiceFormat.PRINT -> Icons.Rounded.AutoStories
-    }
 
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -763,20 +762,14 @@ private fun ReadingServiceOptionRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = formatIcon,
-                    contentDescription = option.format.label,
-                    tint = if (isConnected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
+            ServiceAppIcon(
+                serviceName = option.serviceName,
+                format = option.format,
+                size = 40.dp,
+                cornerRadius = 12.dp,
+                fallbackTint = if (isConnected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                fallbackContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest
+            )
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(3.dp)

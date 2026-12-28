@@ -101,7 +101,15 @@ object ReadingServiceResolver {
             )
         )
 
+        val encodedAudioQuery = encode("$textQuery audiobook")
         val audioOptions = listOf(
+            ReadingServiceOption(
+                id = "google_play_books_audio",
+                serviceName = "Google Play Books",
+                format = ServiceFormat.AUDIOBOOK,
+                subtitle = "Search audiobooks on Google Play",
+                url = "https://play.google.com/store/search?q=$encodedAudioQuery&c=books"
+            ),
             ReadingServiceOption(
                 id = "audible",
                 serviceName = "Audible",
