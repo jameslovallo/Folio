@@ -49,11 +49,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.testTag
@@ -64,6 +66,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.media3.cast.MediaRouteButton
 import androidx.media3.common.util.UnstableApi
@@ -144,13 +147,36 @@ fun MiniPlayerBar(
                     .clickable(onClick = onExpand)
             ) {}
             // Layer 1: larger book cover, bottom-aligned and overhanging the top edge.
+            val coverCornerRadius = 3.dp
+            val coverShape = RoundedCornerShape(coverCornerRadius)
+            val shadowColor = MaterialTheme.colorScheme.scrim
             PlayerBookCover(
                 title = coverTitle.ifBlank { title },
                 author = coverAuthor,
                 coverUrl = coverUrl,
-                cornerRadius = 3.dp,
+                cornerRadius = coverCornerRadius,
                 modifier = Modifier
                     .width(coverWidth)
+                    .dropShadow(
+                        shape = coverShape,
+                        shadow = Shadow(
+                            radius = 10.dp,
+                            spread = (-1).dp,
+                            offset = DpOffset(0.dp, 4.dp),
+                            color = shadowColor,
+                            alpha = 0.42f
+                        )
+                    )
+                    .dropShadow(
+                        shape = coverShape,
+                        shadow = Shadow(
+                            radius = 3.dp,
+                            spread = 0.dp,
+                            offset = DpOffset(0.dp, 1.5.dp),
+                            color = shadowColor,
+                            alpha = 0.36f
+                        )
+                    )
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
