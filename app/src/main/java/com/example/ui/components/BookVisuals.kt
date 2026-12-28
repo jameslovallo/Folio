@@ -70,7 +70,7 @@ import coil.request.ImageRequest
 import coil.size.Precision
 import com.example.data.FolioImageLoader
 import com.example.data.model.ReadStatus
-import com.example.ui.theme.RobotoSlabFontFamily
+import com.example.ui.theme.LoraFontFamily
 import com.example.ui.theme.LocalFolioChartColors
 import java.util.Locale
 import kotlin.math.PI
@@ -218,7 +218,7 @@ fun GeneratedBookCover(
             Text(
                 text = title.ifBlank { "Untitled" },
                 style = MaterialTheme.typography.labelMedium.copy(
-                    fontFamily = RobotoSlabFontFamily,
+                    fontFamily = LoraFontFamily,
                     fontWeight = FontWeight.SemiBold,
                     color = Color(0xFFFAF7F2)
                 ),
