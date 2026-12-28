@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -108,6 +110,7 @@ fun BookEditorSheet(
     attachProgress: Float?,
     matchSearchState: SearchUiState,
     readingServicesState: ReadingServicesUiState,
+    libraryBooks: List<BookEntity>,
     onDismiss: () -> Unit,
     onStatusChange: (BookEntity, ReadStatus) -> Unit,
     onProgressChange: (BookEntity, Int) -> Unit,
@@ -117,6 +120,7 @@ fun BookEditorSheet(
     onClearMatchSearch: () -> Unit,
     onApplyMatch: (BookEntity, SearchBookResult) -> Unit,
     onSaveSeriesManual: (BookEntity, String, Double?) -> Unit,
+    onMatchSeries: (books: List<BookEntity>, targetSeries: String, targetSeriesId: String) -> Unit,
     onExploreAuthor: (String) -> Unit,
     onExploreSeries: (seriesName: String, seriesId: String, authorHint: String) -> Unit,
     onAddManualBook: (BookEntity) -> Unit,
@@ -147,6 +151,8 @@ fun BookEditorSheet(
                 BookSheetMode.DETAIL -> BookDetailContent(
                     book = initialBook,
                     attachments = attachments,
+                    libraryBooks = libraryBooks,
+                    onMatchSeries = onMatchSeries,
                     onLookupSeries = onLookupSeries,
                     onLookupDescription = onLookupDescription,
                     onStatusChange = { status -> onStatusChange(initialBook, status) },
@@ -229,6 +235,8 @@ fun BookEditorSheet(
 private fun BookDetailContent(
     book: BookEntity,
     attachments: List<AttachmentEntity>,
+    libraryBooks: List<BookEntity>,
+    onMatchSeries: (books: List<BookEntity>, targetSeries: String, targetSeriesId: String) -> Unit,
     onOpenFindMatch: () -> Unit,
     onOpenBookFiles: () -> Unit,
     onOpenAttachment: (AttachmentEntity) -> Unit,
@@ -244,6 +252,8 @@ private fun BookDetailContent(
 ) {
     var resolvedSeriesName by remember(book.id, book.series) { mutableStateOf(book.series) }
     var resolvedSeriesId by remember(book.id, book.seriesId) { mutableStateOf(book.seriesId) }
+    var matchSeriesKey by remember(book.id) { mutableStateOf<String?>(null) }
+    val libraryShelves = remember(libraryBooks) { groupBySeriesShelves(libraryBooks) }
     var isResolvingSeries by remember(book.id) { mutableStateOf(book.series.isBlank() || book.seriesId.isBlank()) }
     var isLoadingDescription by remember(book.id) { mutableStateOf(book.description.isBlank()) }
 
@@ -351,9 +361,18 @@ private fun BookDetailContent(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = if (hasSeries) {
-                                Modifier
-                                    .clickable { onExploreSeries(effectiveSeries, effectiveSeriesId, book.primaryAuthor) }
-                                    .testTag("detail_series_button")
+                                val matchShelfKey = libraryShelves
+                                    .firstOrNull { shelf -> shelf.isSeries && shelf.books.any { it.id == book.id } }
+                                    ?.key
+                                when {
+                                    restrictedActions -> Modifier
+                                        .clickable { onExploreSeries(effectiveSeries, effectiveSeriesId, book.primaryAuthor) }
+                                        .testTag("detail_series_button")
+                                    matchShelfKey != null -> Modifier
+                                        .clickable { matchSeriesKey = matchShelfKey }
+                                        .testTag("detail_series_button")
+                                    else -> Modifier
+                                }
                             } else {
                                 Modifier
                             }
@@ -584,6 +603,121 @@ private fun BookDetailContent(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                    }
+                }
+            }
+        }
+    }
+
+    matchSeriesKey?.let { sourceKey ->
+        val sourceShelf = libraryShelves.firstOrNull { it.key == sourceKey }
+        val targetShelves = libraryShelves.filter { it.isSeries && it.key != sourceKey }
+        MatchSeriesSheet(
+            sourceTitle = sourceShelf?.title ?: "Series",
+            sourceCount = sourceShelf?.books?.size ?: 0,
+            targets = targetShelves,
+            onDismiss = { matchSeriesKey = null },
+            onPick = { target ->
+                val sourceBooks = sourceShelf?.books.orEmpty()
+                val targetId = target.books
+                    .firstOrNull { it.seriesId.isNotBlank() }
+                    ?.seriesId
+                    .orEmpty()
+                onMatchSeries(sourceBooks, target.title, targetId)
+                matchSeriesKey = null
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MatchSeriesSheet(
+    sourceTitle: String,
+    sourceCount: Int,
+    targets: List<ShelfGroup>,
+    onDismiss: () -> Unit,
+    onPick: (ShelfGroup) -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp)
+                .testTag("match_series_sheet"),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "Match Series",
+                style = MaterialTheme.typography.titleLarge
+            )
+            Text(
+                text = if (sourceCount > 0) {
+                    val countLabel = if (sourceCount == 1) "1 book" else "$sourceCount books"
+                    "Pick the series to move \"$sourceTitle\" ($countLabel) into. Reading order numbers stay the same."
+                } else {
+                    "Pick the series to move \"$sourceTitle\" into."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (targets.isEmpty()) {
+                Text(
+                    text = "No other series in your library yet.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 12.dp)
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(
+                        items = targets,
+                        key = { it.key }
+                    ) { target ->
+                        val count = target.books.size
+                        val countLabel = if (count == 1) "1 book" else "$count books"
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable { onPick(target) }
+                                .testTag("match_series_target_${target.key}")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = target.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Spacer(Modifier.width(12.dp))
+                                Text(
+                                    text = countLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                            }
+                        }
                     }
                 }
             }

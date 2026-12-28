@@ -54,7 +54,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -64,10 +63,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -170,7 +166,6 @@ fun LibraryScreen(
     onBookLongClick: (BookEntity) -> Unit,
     onSearchBookClick: (BookEntity) -> Unit,
     onBookStatusChange: (BookEntity, ReadStatus) -> Unit,
-    onMatchSeries: (books: List<BookEntity>, targetSeries: String, targetSeriesId: String) -> Unit,
     onCoverLoadFailed: (BookEntity) -> Unit,
     onImportLocalFolder: () -> Unit,
     onImportStoryGraphCsv: () -> Unit,
@@ -180,10 +175,6 @@ fun LibraryScreen(
     val focusManager = LocalFocusManager.current
     val focusRequester = remember { FocusRequester() }
     var previewBook by remember { mutableStateOf<SearchBookResult?>(null) }
-    var matchSeriesKey by remember { mutableStateOf<String?>(null) }
-    val allLibraryShelves = remember(books) {
-        groupBySeriesShelves(books = books, libraryContext = books)
-    }
 
     BackHandler(enabled = isSearchActive) {
         focusManager.clearFocus()
@@ -677,11 +668,6 @@ fun LibraryScreen(
                             plantIndex = shelfPlantIndices["to_read_${shelf.key}"] ?: 0,
                             onBookClick = onBookClick,
                             onBookLongClick = onBookLongClick,
-                            onSeriesLongClick = if (shelf.isSeries) {
-                                { matchSeriesKey = shelf.key }
-                            } else {
-                                null
-                            },
                             onCoverLoadFailed = onCoverLoadFailed,
                             modifier = Modifier.padding(bottom = 30.dp)
                         )
@@ -711,11 +697,6 @@ fun LibraryScreen(
                             plantIndex = shelfPlantIndices["read_${shelf.key}"] ?: 0,
                             onBookClick = onBookClick,
                             onBookLongClick = onBookLongClick,
-                            onSeriesLongClick = if (shelf.isSeries) {
-                                { matchSeriesKey = shelf.key }
-                            } else {
-                                null
-                            },
                             onCoverLoadFailed = onCoverLoadFailed,
                             modifier = Modifier.padding(bottom = 30.dp)
                         )
@@ -724,26 +705,6 @@ fun LibraryScreen(
                 }
             }
         }
-    }
-
-    matchSeriesKey?.let { sourceKey ->
-        val sourceShelf = allLibraryShelves.firstOrNull { it.key == sourceKey }
-        val targetShelves = allLibraryShelves.filter { it.isSeries && it.key != sourceKey }
-        MatchSeriesSheet(
-            sourceTitle = sourceShelf?.title ?: "Series",
-            sourceCount = sourceShelf?.books?.size ?: 0,
-            targets = targetShelves,
-            onDismiss = { matchSeriesKey = null },
-            onPick = { target ->
-                val sourceBooks = sourceShelf?.books.orEmpty()
-                val targetId = target.books
-                    .firstOrNull { it.seriesId.isNotBlank() }
-                    ?.seriesId
-                    .orEmpty()
-                onMatchSeries(sourceBooks, target.title, targetId)
-                matchSeriesKey = null
-            }
-        )
     }
 
     previewBook?.let { selected ->
@@ -1212,7 +1173,6 @@ private fun SectionHeading(
     )
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ScrollingBookshelf(
     books: List<BookEntity>,
@@ -1225,7 +1185,6 @@ private fun ScrollingBookshelf(
     onBookClick: (BookEntity) -> Unit,
     onBookLongClick: (BookEntity) -> Unit,
     onCoverLoadFailed: (BookEntity) -> Unit,
-    onSeriesLongClick: (() -> Unit)? = null,
     plantIndex: Int = 0,
     modifier: Modifier = Modifier
 ) {
@@ -1313,20 +1272,12 @@ private fun ScrollingBookshelf(
                 style = MaterialTheme.typography.labelLarge,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = if (onSeriesLongClick != null) {
-                    Modifier
-                        .fillMaxWidth()
-                        .combinedClickable(onClick = {}, onLongClick = onSeriesLongClick)
-                        .padding(start = 26.dp, end = 24.dp, top = 4.dp, bottom = 6.dp)
-                        .testTag("series_shelf_label")
-                } else {
-                    Modifier.padding(
-                        start = 26.dp,
-                        end = 24.dp,
-                        top = 4.dp,
-                        bottom = 6.dp
-                    )
-                }
+                modifier = Modifier.padding(
+                    start = 26.dp,
+                    end = 24.dp,
+                    top = 4.dp,
+                    bottom = 6.dp
+                )
             )
         }
     }
@@ -1465,101 +1416,6 @@ private fun SeriesBookmarkRibbon(
             color = ribbonContent,
             maxLines = 1
         )
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun MatchSeriesSheet(
-    sourceTitle: String,
-    sourceCount: Int,
-    targets: List<ShelfGroup>,
-    onDismiss: () -> Unit,
-    onPick: (ShelfGroup) -> Unit
-) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp)
-                .testTag("match_series_sheet"),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text(
-                text = "Match Series",
-                style = MaterialTheme.typography.titleLarge
-            )
-            Text(
-                text = if (sourceCount > 0) {
-                    val countLabel = if (sourceCount == 1) "1 book" else "$sourceCount books"
-                    "Pick the series to move \"$sourceTitle\" ($countLabel) into. Reading order numbers stay the same."
-                } else {
-                    "Pick the series to move \"$sourceTitle\" into."
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            if (targets.isEmpty()) {
-                Text(
-                    text = "No other series in your library yet.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 12.dp)
-                )
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 360.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(
-                        items = targets,
-                        key = { it.key }
-                    ) { target ->
-                        val count = target.books.size
-                        val countLabel = if (count == 1) "1 book" else "$count books"
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .clickable { onPick(target) }
-                                .testTag("match_series_target_${target.key}")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = target.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Spacer(Modifier.width(12.dp))
-                                Text(
-                                    text = countLabel,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
     }
 }
 

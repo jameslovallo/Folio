@@ -564,9 +564,6 @@ fun FolioApp(viewModel: FolioViewModel) {
                             onBookStatusChange = { book, status ->
                                 viewModel.updateReadingStatus(book, status)
                             },
-                            onMatchSeries = { books, targetSeries, targetSeriesId ->
-                                viewModel.matchSeriesToTarget(books, targetSeries, targetSeriesId)
-                            },
                             onCoverLoadFailed = viewModel::onCoverLoadFailed,
                             onImportLocalFolder = {
                                 pendingPullAfterFolderPick = true
@@ -688,6 +685,7 @@ fun FolioApp(viewModel: FolioViewModel) {
             attachProgress = attachProgress,
             matchSearchState = matchSearchState,
             readingServicesState = readingServicesState,
+            libraryBooks = libraryState.allBooks,
             onDismiss = {
                 viewModel.clearMatchSearch()
                 editorVisible = false
@@ -709,6 +707,9 @@ fun FolioApp(viewModel: FolioViewModel) {
             },
             onSaveSeriesManual = { book, seriesName, seriesOrder ->
                 viewModel.updateBookSeriesManual(book, seriesName, seriesOrder)
+            },
+            onMatchSeries = { books, targetSeries, targetSeriesId ->
+                viewModel.matchSeriesToTarget(books, targetSeries, targetSeriesId)
             },
             onExploreAuthor = { author ->
                 viewModel.clearMatchSearch()
