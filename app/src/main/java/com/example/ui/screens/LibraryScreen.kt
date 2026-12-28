@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -31,6 +32,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -54,6 +56,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -67,13 +70,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
@@ -89,9 +95,12 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
@@ -127,6 +136,20 @@ internal data class ShelfGroup(
     val authorSummary: String?,
     val isSeries: Boolean,
     val books: List<BookEntity>
+)
+
+private data class HeaderSectionSpec(
+    val key: String,
+    val title: String,
+    val itemIndex: Int,
+    val topPaddingPx: Int
+)
+
+private data class HeaderTitleTransition(
+    val outgoingTitle: String,
+    val incomingTitle: String,
+    val progress: Float,
+    val rawTextTopPx: Int
 )
 
 @Composable
@@ -217,54 +240,149 @@ fun LibraryScreen(
 
     BoxWithConstraints(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val coverWidth = if (maxWidth >= 600.dp) 120.dp else 104.dp
-
+        val density = LocalDensity.current
         val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-        if (!isSearchActive && books.isEmpty()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .widthIn(max = 880.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(
-                            start = 20.dp,
-                            end = 12.dp,
-                            top = 18.dp,
-                            bottom = 12.dp
-                        ),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "Folio",
-                        style = MaterialTheme.typography.displayMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
-                            onClick = onOpenSearch,
-                            modifier = Modifier.testTag("library_search_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Search,
-                                contentDescription = stringResource(R.string.action_search_books),
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
+        val libraryListState = rememberLazyListState()
+        val searchListState = rememberLazyListState()
+        val headerHeight = 72.dp
+        val defaultHeaderHeightPx = with(density) { headerHeight.roundToPx() }
+        val headingLineHeightPx = with(density) { MaterialTheme.typography.headlineMedium.lineHeight.roundToPx() }
+        var titleSlotHeightPx by remember { mutableIntStateOf(defaultHeaderHeightPx) }
+
+        val readingTopPad = 20.dp
+        val nextSectionTopPad = 14.dp
+        val firstSectionTopPad = 4.dp
+        val readingTopPadPx = with(density) { readingTopPad.roundToPx() }
+        val nextSectionTopPadPx = with(density) { nextSectionTopPad.roundToPx() }
+        val firstSectionTopPadPx = with(density) { firstSectionTopPad.roundToPx() }
+
+        val headerSections = remember(
+            readingBooks.isNotEmpty(),
+            toReadShelves.size,
+            readShelves.size,
+            readingTopPadPx,
+            nextSectionTopPadPx,
+            firstSectionTopPadPx
+        ) {
+            buildList {
+                var idx = 0
+                if (readingBooks.isNotEmpty()) {
+                    add(HeaderSectionSpec("section_reading_header", "Reading", idx, readingTopPadPx))
+                    idx += 2
+                }
+                if (toReadShelves.isNotEmpty()) {
+                    val pad = if (readingBooks.isEmpty()) firstSectionTopPadPx else nextSectionTopPadPx
+                    add(HeaderSectionSpec("section_to_read_header", "To Read", idx, pad))
+                    idx += 1 + toReadShelves.size
+                }
+                if (readShelves.isNotEmpty()) {
+                    val pad = if (readingBooks.isEmpty() && toReadShelves.isEmpty()) firstSectionTopPadPx else nextSectionTopPadPx
+                    add(HeaderSectionSpec("section_read_header", "Read", idx, pad))
+                }
+            }
+        }
+
+        val headerTransition by remember(headerSections, titleSlotHeightPx, headingLineHeightPx) {
+            derivedStateOf {
+                val visibleByKey = libraryListState.layoutInfo.visibleItemsInfo.associateBy { it.key }
+                val firstIdx = libraryListState.firstVisibleItemIndex
+                val h = titleSlotHeightPx.coerceAtLeast(1)
+                val centeredTop = ((h - headingLineHeightPx) / 2).coerceAtLeast(0)
+                val pushDistance = (h - centeredTop).coerceAtLeast(1)
+
+                var activePos = -1
+                var activeTextTop = Int.MIN_VALUE
+                for (i in headerSections.indices) {
+                    val spec = headerSections[i]
+                    val visible = visibleByKey[spec.key]
+                    if (visible != null) {
+                        val textTop = visible.offset + spec.topPaddingPx
+                        if (textTop <= 0) {
+                            activePos = i
+                            activeTextTop = textTop
                         }
-                        IconButton(
-                            onClick = onOpenAccount,
-                            modifier = Modifier.testTag("library_account_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.AccountCircle,
-                                contentDescription = "Account and settings",
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
+                    } else if (spec.itemIndex < firstIdx) {
+                        activePos = i
+                        activeTextTop = Int.MIN_VALUE
                     }
                 }
+
+                if (activePos < 0) {
+                    HeaderTitleTransition(
+                        outgoingTitle = "Folio",
+                        incomingTitle = "Folio",
+                        progress = 1f,
+                        rawTextTopPx = Int.MAX_VALUE
+                    )
+                } else {
+                    val prev = if (activePos == 0) "Folio" else headerSections[activePos - 1].title
+                    val curr = headerSections[activePos].title
+                    val progress = if (activeTextTop == Int.MIN_VALUE) {
+                        1f
+                    } else {
+                        ((-activeTextTop).toFloat() / pushDistance.toFloat()).coerceIn(0f, 1f)
+                    }
+                    HeaderTitleTransition(
+                        outgoingTitle = prev,
+                        incomingTitle = curr,
+                        progress = progress,
+                        rawTextTopPx = activeTextTop
+                    )
+                }
+            }
+        }
+
+        val showHeaderDivider by remember(isSearchActive, books.isEmpty()) {
+            derivedStateOf {
+                if (isSearchActive) {
+                    searchListState.firstVisibleItemIndex > 0 || searchListState.firstVisibleItemScrollOffset > 0
+                } else if (books.isEmpty()) {
+                    false
+                } else {
+                    val scrolled = libraryListState.firstVisibleItemIndex > 0 || libraryListState.firstVisibleItemScrollOffset > 0
+                    val straddling = headerTransition.rawTextTopPx in (-headingLineHeightPx)..0
+                    scrolled && !straddling
+                }
+            }
+        }
+        val dividerAlpha by animateFloatAsState(
+            targetValue = if (showHeaderDivider) 0.45f else 0f,
+            label = "library_header_divider"
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 880.dp)
+        ) {
+            LibraryFixedHeader(
+                isSearchActive = isSearchActive,
+                searchQuery = searchQuery,
+                transition = if (books.isEmpty()) {
+                    HeaderTitleTransition("Folio", "Folio", 1f, Int.MAX_VALUE)
+                } else {
+                    headerTransition
+                },
+                headerHeight = headerHeight,
+                titleSlotHeightPx = titleSlotHeightPx,
+                headingLineHeightPx = headingLineHeightPx,
+                onSlotHeightChanged = { if (it > 0) titleSlotHeightPx = it },
+                focusRequester = focusRequester,
+                onSearchQueryChange = onSearchQueryChange,
+                onSubmitSearch = {
+                    focusManager.clearFocus()
+                    onSubmitSearch(null)
+                },
+                onCloseSearch = {
+                    focusManager.clearFocus()
+                    onCloseSearch()
+                },
+                onOpenSearch = onOpenSearch,
+                onOpenAccount = onOpenAccount,
+                dividerAlpha = dividerAlpha
+            )
+
+            if (!isSearchActive && books.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -281,127 +399,14 @@ fun LibraryScreen(
                         modifier = Modifier.widthIn(max = 420.dp)
                     )
                 }
-            }
-        } else {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 880.dp),
-            // Extra bottom padding lets the last shelf scroll clear of the
-            // system drag handle while content still draws behind it.
-            contentPadding = PaddingValues(bottom = 104.dp + navBarBottom)
-        ) {
-            item(key = "header") {
-                AnimatedContent(
-                    targetState = isSearchActive,
-                    transitionSpec = { fadeIn() togetherWith fadeOut() },
-                    label = "library_header"
-                ) { searching ->
-                    if (searching) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            OutlinedTextField(
-                                value = searchQuery,
-                                onValueChange = onSearchQueryChange,
-                                placeholder = { Text(stringResource(R.string.search_hint)) },
-                                leadingIcon = {
-                                    IconButton(
-                                        onClick = {
-                                            focusManager.clearFocus()
-                                            onCloseSearch()
-                                        },
-                                        modifier = Modifier.testTag("library_search_back_button")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                            contentDescription = stringResource(R.string.cd_back)
-                                        )
-                                    }
-                                },
-                                trailingIcon = {
-                                    if (searchQuery.isNotEmpty()) {
-                                        IconButton(
-                                            onClick = { onSearchQueryChange("") },
-                                            modifier = Modifier.testTag("library_search_clear_button")
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Close,
-                                                contentDescription = stringResource(R.string.cd_clear_search)
-                                            )
-                                        }
-                                    }
-                                },
-                                singleLine = true,
-                                shape = CircleShape,
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                keyboardActions = KeyboardActions(
-                                    onSearch = {
-                                        focusManager.clearFocus()
-                                        onSubmitSearch(null)
-                                    }
-                                ),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                    unfocusedBorderColor = Color.Transparent
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .focusRequester(focusRequester)
-                                    .testTag("library_search_input")
-                            )
-                        }
-                    } else {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(
-                                    start = 20.dp,
-                                    end = 12.dp,
-                                    top = 18.dp,
-                                    bottom = 12.dp
-                                ),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "Folio",
-                                style = MaterialTheme.typography.displayMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(
-                                    onClick = onOpenSearch,
-                                    modifier = Modifier.testTag("library_search_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Search,
-                                        contentDescription = stringResource(R.string.action_search_books),
-                                        tint = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
-                                IconButton(
-                                    onClick = onOpenAccount,
-                                    modifier = Modifier.testTag("library_account_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.AccountCircle,
-                                        contentDescription = "Account and StoryGraph",
-                                        tint = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (isSearchActive) {
+            } else if (isSearchActive) {
+                LazyColumn(
+                    state = searchListState,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = 104.dp + navBarBottom)
+                ) {
                 if (searchQuery.isBlank() && searchState is SearchUiState.Idle) {
                     item(key = "search_idle_hint") {
                         Column(
@@ -611,15 +616,25 @@ fun LibraryScreen(
                         }
                     }
                 }
+                }
             } else {
-                // 1. Reading: all current reads combined on a single scrolling shelf, sorted by recently opened
-                if (readingBooks.isNotEmpty()) {
-                    item(key = "section_reading_header") {
-                        SectionHeading(
-                            title = "Reading",
-                            topPadding = 20.dp
-                        )
-                    }
+                LazyColumn(
+                    state = libraryListState,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    // Extra bottom padding lets the last shelf scroll clear of the
+                    // system drag handle while content still draws behind it.
+                    contentPadding = PaddingValues(bottom = 104.dp + navBarBottom)
+                ) {
+                    // 1. Reading: all current reads combined on a single scrolling shelf, sorted by recently opened
+                    if (readingBooks.isNotEmpty()) {
+                        item(key = "section_reading_header") {
+                            SectionHeading(
+                                title = "Reading",
+                                topPadding = readingTopPad
+                            )
+                        }
                     item(key = "shelf_reading") {
                         ScrollingBookshelf(
                             books = readingBooks,
@@ -704,9 +719,9 @@ fun LibraryScreen(
                             modifier = Modifier.padding(bottom = 30.dp)
                         )
                     }
+                    }
                 }
             }
-        }
         }
     }
 
@@ -995,6 +1010,179 @@ private fun normalizeSortTitle(raw: String): String =
         .lowercase(Locale.US)
         .replace(Regex("^(the|a|an)\\s+"), "")
         .trim()
+
+@Composable
+private fun LibraryFixedHeader(
+    isSearchActive: Boolean,
+    searchQuery: String,
+    transition: HeaderTitleTransition,
+    headerHeight: Dp,
+    titleSlotHeightPx: Int,
+    headingLineHeightPx: Int,
+    onSlotHeightChanged: (Int) -> Unit,
+    focusRequester: FocusRequester,
+    onSearchQueryChange: (String) -> Unit,
+    onSubmitSearch: () -> Unit,
+    onCloseSearch: () -> Unit,
+    onOpenSearch: () -> Unit,
+    onOpenAccount: () -> Unit,
+    dividerAlpha: Float
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        AnimatedContent(
+            targetState = isSearchActive,
+            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            label = "library_header"
+        ) { searching ->
+            if (searching) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = headerHeight)
+                        .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = onSearchQueryChange,
+                        placeholder = { Text(stringResource(R.string.search_hint)) },
+                        leadingIcon = {
+                            IconButton(
+                                onClick = onCloseSearch,
+                                modifier = Modifier.testTag("library_search_back_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = stringResource(R.string.cd_back)
+                                )
+                            }
+                        },
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(
+                                    onClick = { onSearchQueryChange("") },
+                                    modifier = Modifier.testTag("library_search_clear_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = stringResource(R.string.cd_clear_search)
+                                    )
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        shape = CircleShape,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { onSubmitSearch() }),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                            unfocusedBorderColor = Color.Transparent
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(focusRequester)
+                            .testTag("library_search_input")
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(headerHeight)
+                        .padding(start = 20.dp, end = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(headerHeight)
+                            .clipToBounds()
+                            .onSizeChanged { onSlotHeightChanged(it.height) },
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        val isTransitioning = transition.progress < 1f &&
+                            transition.outgoingTitle != transition.incomingTitle
+                        val slotH = titleSlotHeightPx.coerceAtLeast(1).toFloat()
+
+                        if (isTransitioning) {
+                            HeaderTitleLabel(
+                                title = transition.outgoingTitle,
+                                modifier = Modifier.graphicsLayer {
+                                    translationY = -transition.progress * slotH
+                                }
+                            )
+                        }
+                        HeaderTitleLabel(
+                            title = transition.incomingTitle,
+                            modifier = Modifier.graphicsLayer {
+                                if (isTransitioning) {
+                                    val centeredTop = ((slotH - headingLineHeightPx) / 2f).coerceAtLeast(0f)
+                                    val travel = (slotH - centeredTop).coerceAtLeast(1f)
+                                    translationY = (1f - transition.progress) * travel
+                                } else {
+                                    translationY = 0f
+                                }
+                            }
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = onOpenSearch,
+                            modifier = Modifier.testTag("library_search_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = stringResource(R.string.action_search_books),
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        IconButton(
+                            onClick = onOpenAccount,
+                            modifier = Modifier.testTag("library_account_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.AccountCircle,
+                                contentDescription = "Account and StoryGraph",
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        HorizontalDivider(
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = dividerAlpha)
+        )
+    }
+}
+
+@Composable
+private fun HeaderTitleLabel(
+    title: String,
+    modifier: Modifier = Modifier
+) {
+    val isBrand = title == "Folio"
+    Text(
+        text = title,
+        style = if (isBrand) {
+            MaterialTheme.typography.displayMedium
+        } else {
+            MaterialTheme.typography.headlineMedium
+        },
+        fontWeight = if (isBrand) null else FontWeight.Medium,
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier
+    )
+}
 
 @Composable
 private fun SectionHeading(
