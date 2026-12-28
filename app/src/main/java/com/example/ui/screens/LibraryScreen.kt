@@ -943,6 +943,7 @@ private fun SectionHeading(
     Text(
         text = title,
         style = MaterialTheme.typography.headlineMedium,
+        fontWeight = FontWeight.Medium,
         color = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.padding(
             start = 20.dp,
