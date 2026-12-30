@@ -1432,9 +1432,9 @@ private fun SeriesBookmarkRibbon(
     } else {
         seriesOrder.toString()
     }
-    // Label over cover art: light surface container with dark on-surface text.
-    val ribbonFill = MaterialTheme.colorScheme.surfaceContainerLowest
-    val ribbonContent = MaterialTheme.colorScheme.onSurface
+    // Match the shelf plank front surface token.
+    val ribbonFill = MaterialTheme.colorScheme.primaryContainer
+    val ribbonContent = MaterialTheme.colorScheme.onPrimaryContainer
     Box(
         contentAlignment = Alignment.TopCenter,
         modifier = modifier

@@ -26,9 +26,9 @@ data class ReadingServiceOption(
 )
 
 /**
- * Resolves print, ebook, and audiobook links for a library book using live
+ * Resolves ebook and audiobook links for a library book using live
  * Google Books volume metadata and Open Library work links, paired with direct
- * deep-link search URLs across popular reading services.
+ * deep-link search URLs across popular reading and listening services.
  */
 object ReadingServiceResolver {
 
@@ -140,44 +140,13 @@ object ReadingServiceResolver {
             )
         )
 
-        val printOptions = listOf(
-            ReadingServiceOption(
-                id = "bookshop",
-                serviceName = "Bookshop.org",
-                format = ServiceFormat.PRINT,
-                subtitle = "Print edition from independent bookstores",
-                url = "https://bookshop.org/search?keywords=$encodedIsbnOrText"
-            ),
-            ReadingServiceOption(
-                id = "barnes_noble",
-                serviceName = "Barnes & Noble",
-                format = ServiceFormat.PRINT,
-                subtitle = "Search print editions",
-                url = "https://www.barnesandnoble.com/s/$encodedIsbnOrText"
-            ),
-            ReadingServiceOption(
-                id = "amazon_print",
-                serviceName = "Amazon Books",
-                format = ServiceFormat.PRINT,
-                subtitle = "Hardcover & paperback editions",
-                url = "https://www.amazon.com/s?k=$encodedIsbnOrText&i=stripbooks"
-            ),
-            ReadingServiceOption(
-                id = "worldcat",
-                serviceName = "Local Library",
-                format = ServiceFormat.PRINT,
-                subtitle = "Find print copies near you on WorldCat",
-                url = "https://search.worldcat.org/search?q=$encodedIsbnOrText"
-            )
-        )
-
         // Prefer live direct Google Books matches over generic Google Play search.
         val hasDirectPlay = directOptions.any { it.serviceName == "Google Play Books" && it.format == ServiceFormat.EBOOK }
         val digital = (directOptions + fallbackDigital.filterNot {
             hasDirectPlay && it.id == "google_play_books_search"
         }).distinctBy { "${it.serviceName}_${it.format}_${it.url}" }
 
-        digital + audioOptions + printOptions
+        digital + audioOptions
     }
 
     private fun fetchGoogleBooksDirectOptions(
@@ -219,32 +188,33 @@ object ReadingServiceResolver {
                     accessInfo?.optJSONObject("epub")?.optBoolean("isAvailable", false) == true ||
                     accessInfo?.optJSONObject("pdf")?.optBoolean("isAvailable", false) == true
 
+                if (!isEbook) continue
+
                 val webReaderLink = accessInfo?.optString("webReaderLink", "").orEmpty()
                 val buyLink = saleInfo?.optString("buyLink", "").orEmpty()
                 val infoLink = info.optString("infoLink", "").orEmpty()
                 val chosenUrl = when {
-                    isEbook && buyLink.isNotBlank() -> buyLink
+                    buyLink.isNotBlank() -> buyLink
                     webReaderLink.isNotBlank() -> webReaderLink
                     infoLink.isNotBlank() -> infoLink
                     else -> ""
                 }
                 if (chosenUrl.isBlank()) continue
 
-                val format = if (isEbook) ServiceFormat.EBOOK else ServiceFormat.PRINT
-                val serviceName = if (isEbook) "Google Play Books" else "Google Books"
+                val serviceName = "Google Play Books"
                 val subtitle = buildList {
                     add(volumeTitle.take(40))
                     val year = info.optString("publishedDate", "").take(4)
                     if (year.length == 4 && year.all { it.isDigit() }) add(year)
-                    if (isEbook) add("Ebook available")
+                    add("Ebook available")
                 }.joinToString(" · ")
 
                 results.add(
                     ReadingServiceOption(
                         id = "gb_${item.optString("id", i.toString())}",
                         serviceName = serviceName,
-                        format = format,
-                        subtitle = subtitle.ifBlank { "Direct match on Google Books" },
+                        format = ServiceFormat.EBOOK,
+                        subtitle = subtitle.ifBlank { "Direct match on Google Play Books" },
                         url = chosenUrl.replace("http://", "https://"),
                         isDirectMatch = true
                     )

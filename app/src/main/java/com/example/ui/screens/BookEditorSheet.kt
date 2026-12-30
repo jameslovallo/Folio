@@ -733,8 +733,6 @@ private fun WhereToReadContent(
     onSelectService: (ReadingServiceOption) -> Unit,
     onClearService: () -> Unit
 ) {
-    var selectedFormat by remember(book.id) { mutableStateOf<ServiceFormat?>(null) }
-
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -768,30 +766,6 @@ private fun WhereToReadContent(
             overflow = TextOverflow.Ellipsis
         )
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            FilterChip(
-                selected = selectedFormat == null,
-                onClick = { selectedFormat = null },
-                label = { Text("All") },
-                shape = CircleShape,
-                modifier = Modifier.testTag("service_filter_all")
-            )
-            ServiceFormat.entries.forEach { format ->
-                FilterChip(
-                    selected = selectedFormat == format,
-                    onClick = { selectedFormat = format },
-                    label = { Text(format.label) },
-                    shape = CircleShape,
-                    modifier = Modifier.testTag("service_filter_${format.name.lowercase()}")
-                )
-            }
-        }
-
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -814,7 +788,7 @@ private fun WhereToReadContent(
                         ) {
                             CircularProgressIndicator()
                             Text(
-                                text = "Finding print & digital options…",
+                                text = "Finding reading & listening options…",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -823,12 +797,10 @@ private fun WhereToReadContent(
                 }
 
                 is ReadingServicesUiState.Loaded -> {
-                    val visibleOptions = state.options.filter {
-                        selectedFormat == null || it.format == selectedFormat
-                    }
+                    val visibleOptions = state.options.filterNot { it.format == ServiceFormat.PRINT }
                     if (visibleOptions.isEmpty()) {
                         Text(
-                            text = "No matching services for this format.",
+                            text = "No reading or listening services found.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(vertical = 24.dp)
