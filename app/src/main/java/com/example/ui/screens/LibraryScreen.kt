@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -55,7 +56,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -74,7 +74,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -133,11 +133,13 @@ private data class HeaderSectionSpec(
 )
 
 private data class HeaderTitleTransition(
+    val activePos: Int,
     val outgoingTitle: String,
     val incomingTitle: String,
     val progress: Float,
     val rawTextTopPx: Int,
-    val collapseProgress: Float = 0f
+    val collapseProgress: Float = 0f,
+    val triggerYPx: Int = 0
 )
 
 @Composable
@@ -231,7 +233,8 @@ fun LibraryScreen(
         val collapsedHeaderHeight = 56.dp
         val expandedHeaderHeightPx = with(density) { expandedHeaderHeight.roundToPx() }
         val collapsedHeaderHeightPx = with(density) { collapsedHeaderHeight.roundToPx() }
-        val headingLineHeightPx = with(density) { MaterialTheme.typography.headlineMedium.lineHeight.roundToPx() }
+        val brandLineHeightPx = with(density) { MaterialTheme.typography.displaySmall.lineHeight.roundToPx() }
+        val headingLineHeightPx = with(density) { MaterialTheme.typography.headlineSmall.lineHeight.roundToPx() }
 
         val readingTopPad = 20.dp
         val nextSectionTopPad = 14.dp
@@ -266,115 +269,97 @@ fun LibraryScreen(
             }
         }
 
-        val headerTransition by remember(headerSections, collapsedHeaderHeightPx, headingLineHeightPx) {
+        val headerTransition by remember(
+            headerSections,
+            expandedHeaderHeightPx,
+            collapsedHeaderHeightPx,
+            headingLineHeightPx
+        ) {
             derivedStateOf {
                 val visibleByKey = libraryListState.layoutInfo.visibleItemsInfo.associateBy { it.key }
                 val firstIdx = libraryListState.firstVisibleItemIndex
                 val collapsedCenteredTop = ((collapsedHeaderHeightPx - headingLineHeightPx) / 2).coerceAtLeast(0)
-                val pushDistance = (collapsedHeaderHeightPx - collapsedCenteredTop).coerceAtLeast(1)
 
                 var activePos = -1
                 var activeTextTop = Int.MIN_VALUE
+                var activeTriggerY = expandedHeaderHeightPx
                 for (i in headerSections.indices) {
                     val spec = headerSections[i]
+                    val triggerY = if (i == 0) expandedHeaderHeightPx else collapsedHeaderHeightPx
                     val visible = visibleByKey[spec.key]
                     if (visible != null) {
                         val textTop = visible.offset + spec.topPaddingPx
-                        if (textTop <= 0) {
+                        if (textTop <= triggerY) {
                             activePos = i
                             activeTextTop = textTop
+                            activeTriggerY = triggerY
                         }
                     } else if (spec.itemIndex < firstIdx) {
                         activePos = i
                         activeTextTop = Int.MIN_VALUE
+                        activeTriggerY = triggerY
                     }
                 }
 
                 if (activePos < 0) {
                     HeaderTitleTransition(
+                        activePos = -1,
                         outgoingTitle = "Folio",
                         incomingTitle = "Folio",
                         progress = 1f,
                         rawTextTopPx = Int.MAX_VALUE,
-                        collapseProgress = 0f
+                        collapseProgress = 0f,
+                        triggerYPx = expandedHeaderHeightPx
                     )
                 } else {
                     val prev = if (activePos == 0) "Folio" else headerSections[activePos - 1].title
                     val curr = headerSections[activePos].title
+                    val pushDistance = (activeTriggerY - collapsedCenteredTop).coerceAtLeast(1)
                     val progress = if (activeTextTop == Int.MIN_VALUE) {
                         1f
                     } else {
-                        ((-activeTextTop).toFloat() / pushDistance.toFloat()).coerceIn(0f, 1f)
+                        ((activeTriggerY - activeTextTop).toFloat() / pushDistance.toFloat()).coerceIn(0f, 1f)
                     }
                     HeaderTitleTransition(
+                        activePos = activePos,
                         outgoingTitle = prev,
                         incomingTitle = curr,
                         progress = progress,
                         rawTextTopPx = activeTextTop,
-                        collapseProgress = if (activePos == 0) progress else 1f
+                        collapseProgress = if (activePos == 0) progress else 1f,
+                        triggerYPx = activeTriggerY
                     )
                 }
             }
         }
 
-        val showHeaderDivider by remember(isSearchActive, books.isEmpty()) {
+        val searchScrolled by remember {
             derivedStateOf {
-                if (isSearchActive) {
-                    searchListState.firstVisibleItemIndex > 0 || searchListState.firstVisibleItemScrollOffset > 0
-                } else if (books.isEmpty()) {
-                    false
-                } else {
-                    val scrolled = libraryListState.firstVisibleItemIndex > 0 || libraryListState.firstVisibleItemScrollOffset > 0
-                    val straddling = headerTransition.rawTextTopPx in (-headingLineHeightPx)..0
-                    scrolled && !straddling
-                }
+                searchListState.firstVisibleItemIndex > 0 || searchListState.firstVisibleItemScrollOffset > 0
             }
         }
-        val dividerAlpha by animateFloatAsState(
-            targetValue = if (showHeaderDivider) 0.45f else 0f,
-            label = "library_header_divider"
+        val searchScrimAlpha by animateFloatAsState(
+            targetValue = if (isSearchActive && searchScrolled) 1f else 0f,
+            label = "search_header_scrim"
         )
+        val headerScrimAlpha = when {
+            isSearchActive -> searchScrimAlpha
+            books.isEmpty() -> 0f
+            else -> headerTransition.collapseProgress
+        }
 
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 880.dp)
         ) {
-            LibraryFixedHeader(
-                isSearchActive = isSearchActive,
-                searchQuery = searchQuery,
-                transition = if (books.isEmpty()) {
-                    HeaderTitleTransition("Folio", "Folio", 1f, Int.MAX_VALUE, collapseProgress = 0f)
-                } else {
-                    headerTransition
-                },
-                collapsedHeaderHeight = collapsedHeaderHeight,
-                expandedHeaderHeightPx = expandedHeaderHeightPx,
-                collapsedHeaderHeightPx = collapsedHeaderHeightPx,
-                headingLineHeightPx = headingLineHeightPx,
-                focusRequester = focusRequester,
-                onSearchQueryChange = onSearchQueryChange,
-                onSubmitSearch = {
-                    focusManager.clearFocus()
-                    onSubmitSearch(null)
-                },
-                onCloseSearch = {
-                    focusManager.clearFocus()
-                    onCloseSearch()
-                },
-                onOpenSearch = onOpenSearch,
-                onOpenAccount = onOpenAccount,
-                dividerAlpha = dividerAlpha
-            )
-
             if (!isSearchActive && books.isEmpty()) {
                 Box(
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
+                        .fillMaxSize()
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 28.dp)
-                        .padding(bottom = 32.dp + navBarBottom),
+                        .padding(top = expandedHeaderHeight, bottom = 32.dp + navBarBottom),
                     contentAlignment = Alignment.Center
                 ) {
                     EmptyLibraryContent(
@@ -387,10 +372,8 @@ fun LibraryScreen(
             } else if (isSearchActive) {
                 LazyColumn(
                     state = searchListState,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    contentPadding = PaddingValues(top = 4.dp, bottom = 104.dp + navBarBottom)
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(top = expandedHeaderHeight + 4.dp, bottom = 104.dp + navBarBottom)
                 ) {
                 if (searchQuery.isBlank() && searchState is SearchUiState.Idle) {
                     item(key = "search_idle_hint") {
@@ -605,19 +588,22 @@ fun LibraryScreen(
             } else {
                 LazyColumn(
                     state = libraryListState,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
+                    modifier = Modifier.fillMaxSize(),
+                    // Top padding places shelves beneath the expanded header at rest while
+                    // allowing them to scroll smoothly behind the header scrim.
                     // Extra bottom padding lets the last shelf scroll clear of the
                     // system drag handle while content still draws behind it.
-                    contentPadding = PaddingValues(bottom = 104.dp + navBarBottom)
+                    contentPadding = PaddingValues(top = expandedHeaderHeight, bottom = 104.dp + navBarBottom)
                 ) {
+                    var nextSectionIndex = 0
                     // 1. Reading: all current reads combined on a single scrolling shelf, sorted by recently opened
                     if (readingBooks.isNotEmpty()) {
+                        val sectionIdx = nextSectionIndex++
                         item(key = "section_reading_header") {
                             SectionHeading(
                                 title = "Reading",
-                                topPadding = readingTopPad
+                                topPadding = readingTopPad,
+                                isHeaderOwned = headerTransition.activePos >= sectionIdx
                             )
                         }
                     item(key = "shelf_reading") {
@@ -640,10 +626,12 @@ fun LibraryScreen(
 
                 // 2. To Read: grouped directly by series (alphabetically), Standalone shelf last
                 if (toReadShelves.isNotEmpty()) {
+                    val sectionIdx = nextSectionIndex++
                     item(key = "section_to_read_header") {
                         SectionHeading(
                             title = "To Read",
-                            topPadding = if (readingBooks.isEmpty()) 4.dp else 14.dp
+                            topPadding = if (readingBooks.isEmpty()) firstSectionTopPad else nextSectionTopPad,
+                            isHeaderOwned = headerTransition.activePos >= sectionIdx
                         )
                     }
                     items(
@@ -669,10 +657,12 @@ fun LibraryScreen(
 
                 // 3. Read: same series-first scrolling shelf layout
                 if (readShelves.isNotEmpty()) {
+                    val sectionIdx = nextSectionIndex++
                     item(key = "section_read_header") {
                         SectionHeading(
                             title = "Read",
-                            topPadding = if (readingBooks.isEmpty() && toReadShelves.isEmpty()) 4.dp else 14.dp
+                            topPadding = if (readingBooks.isEmpty() && toReadShelves.isEmpty()) firstSectionTopPad else nextSectionTopPad,
+                            isHeaderOwned = headerTransition.activePos >= sectionIdx
                         )
                     }
                     items(
@@ -697,6 +687,44 @@ fun LibraryScreen(
                     }
                 }
             }
+
+            LibraryFixedHeader(
+                isSearchActive = isSearchActive,
+                searchQuery = searchQuery,
+                transition = if (books.isEmpty()) {
+                    HeaderTitleTransition(
+                        activePos = -1,
+                        outgoingTitle = "Folio",
+                        incomingTitle = "Folio",
+                        progress = 1f,
+                        rawTextTopPx = Int.MAX_VALUE,
+                        collapseProgress = 0f,
+                        triggerYPx = expandedHeaderHeightPx
+                    )
+                } else {
+                    headerTransition
+                },
+                expandedHeaderHeight = expandedHeaderHeight,
+                collapsedHeaderHeight = collapsedHeaderHeight,
+                expandedHeaderHeightPx = expandedHeaderHeightPx,
+                collapsedHeaderHeightPx = collapsedHeaderHeightPx,
+                brandLineHeightPx = brandLineHeightPx,
+                headingLineHeightPx = headingLineHeightPx,
+                scrimAlpha = headerScrimAlpha,
+                focusRequester = focusRequester,
+                onSearchQueryChange = onSearchQueryChange,
+                onSubmitSearch = {
+                    focusManager.clearFocus()
+                    onSubmitSearch(null)
+                },
+                onCloseSearch = {
+                    focusManager.clearFocus()
+                    onCloseSearch()
+                },
+                onOpenSearch = onOpenSearch,
+                onOpenAccount = onOpenAccount,
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
         }
     }
 
@@ -971,32 +999,61 @@ private fun LibraryFixedHeader(
     isSearchActive: Boolean,
     searchQuery: String,
     transition: HeaderTitleTransition,
+    expandedHeaderHeight: Dp,
     collapsedHeaderHeight: Dp,
     expandedHeaderHeightPx: Int,
     collapsedHeaderHeightPx: Int,
+    brandLineHeightPx: Int,
     headingLineHeightPx: Int,
+    scrimAlpha: Float,
     focusRequester: FocusRequester,
     onSearchQueryChange: (String) -> Unit,
     onSubmitSearch: () -> Unit,
     onCloseSearch: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenAccount: () -> Unit,
-    dividerAlpha: Float
+    modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
+    val backgroundColor = MaterialTheme.colorScheme.background
+    // Smooth eased multi-stop fade so the scrim stays high-contrast behind the header
+    // text/icons and feathers gently to zero with no harsh gradient stops or Mach bands.
+    val scrimBrush = remember(backgroundColor) {
+        Brush.verticalGradient(
+            0.00f to backgroundColor.copy(alpha = 0.98f),
+            0.38f to backgroundColor.copy(alpha = 0.95f),
+            0.50f to backgroundColor.copy(alpha = 0.88f),
+            0.60f to backgroundColor.copy(alpha = 0.76f),
+            0.70f to backgroundColor.copy(alpha = 0.58f),
+            0.79f to backgroundColor.copy(alpha = 0.38f),
+            0.87f to backgroundColor.copy(alpha = 0.21f),
+            0.94f to backgroundColor.copy(alpha = 0.08f),
+            0.98f to backgroundColor.copy(alpha = 0.02f),
+            1.00f to backgroundColor.copy(alpha = 0.00f)
+        )
+    }
+    val scrimHeight = if (isSearchActive) expandedHeaderHeight + 40.dp else collapsedHeaderHeight + 48.dp
     val currentHeaderHeightPx = (
         expandedHeaderHeightPx + (collapsedHeaderHeightPx - expandedHeaderHeightPx) * transition.collapseProgress
     ).coerceAtLeast(collapsedHeaderHeightPx.toFloat())
     val currentHeaderHeight = with(density) { currentHeaderHeightPx.toDp() }
+    val collapsedCenteredTop = ((collapsedHeaderHeightPx - headingLineHeightPx) / 2f).coerceAtLeast(0f)
+    val brandCenteredTop = ((expandedHeaderHeightPx - brandLineHeightPx) / 2f).coerceAtLeast(0f)
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.background)
-    ) {
+    Box(modifier = modifier.fillMaxWidth()) {
+        // Non-blocking eased scrim drawn behind the header only as it collapses/scrolls.
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(scrimHeight)
+                .graphicsLayer { alpha = scrimAlpha.coerceIn(0f, 1f) }
+                .drawBehind { drawRect(brush = scrimBrush) }
+        )
         AnimatedContent(
             targetState = isSearchActive,
-            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            transitionSpec = {
+                (fadeIn() togetherWith fadeOut()).using(SizeTransform(clip = false))
+            },
             label = "library_header"
         ) { searching ->
             if (searching) {
@@ -1063,34 +1120,40 @@ private fun LibraryFixedHeader(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(currentHeaderHeight)
-                            .clipToBounds(),
-                        contentAlignment = Alignment.CenterStart
+                            .height(currentHeaderHeight),
+                        contentAlignment = Alignment.TopStart
                     ) {
-                        val isTransitioning = transition.progress < 1f &&
+                        val isRestingBrand = transition.activePos < 0
+                        val isTransitioning = !isRestingBrand &&
+                            transition.progress < 1f &&
                             transition.outgoingTitle != transition.incomingTitle
 
                         if (isTransitioning) {
                             HeaderTitleLabel(
                                 title = transition.outgoingTitle,
                                 modifier = Modifier.graphicsLayer {
-                                    translationY = -transition.progress * currentHeaderHeightPx
+                                    val outgoingStartY = if (transition.outgoingTitle == "Folio") {
+                                        brandCenteredTop
+                                    } else {
+                                        collapsedCenteredTop
+                                    }
+                                    val traveled = (transition.triggerYPx - transition.rawTextTopPx)
+                                        .coerceAtLeast(0)
+                                        .toFloat()
+                                    translationY = outgoingStartY - traveled
+                                    alpha = (1f - transition.progress * 1.35f).coerceIn(0f, 1f)
                                 }
                             )
                         }
                         HeaderTitleLabel(
                             title = transition.incomingTitle,
                             modifier = Modifier.graphicsLayer {
-                                if (isTransitioning) {
-                                    val centeredTop = ((currentHeaderHeightPx - headingLineHeightPx) / 2f).coerceAtLeast(0f)
-                                    val rawTop = transition.rawTextTopPx
-                                    translationY = if (rawTop == Int.MIN_VALUE) {
-                                        0f
-                                    } else {
-                                        (currentHeaderHeightPx + rawTop.toFloat() - centeredTop).coerceAtLeast(0f)
-                                    }
-                                } else {
-                                    translationY = 0f
+                                translationY = when {
+                                    isRestingBrand -> brandCenteredTop
+                                    transition.rawTextTopPx == Int.MIN_VALUE -> collapsedCenteredTop
+                                    else -> transition.rawTextTopPx
+                                        .toFloat()
+                                        .coerceAtLeast(collapsedCenteredTop)
                                 }
                             }
                         )
@@ -1120,9 +1183,6 @@ private fun LibraryFixedHeader(
                 }
             }
         }
-        HorizontalDivider(
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = dividerAlpha)
-        )
     }
 }
 
@@ -1135,9 +1195,9 @@ private fun HeaderTitleLabel(
     Text(
         text = title,
         style = if (isBrand) {
-            MaterialTheme.typography.displayMedium
+            MaterialTheme.typography.displaySmall
         } else {
-            MaterialTheme.typography.headlineMedium
+            MaterialTheme.typography.headlineSmall
         },
         fontWeight = if (isBrand) null else FontWeight.Medium,
         color = MaterialTheme.colorScheme.onSurface,
@@ -1150,19 +1210,24 @@ private fun HeaderTitleLabel(
 @Composable
 private fun SectionHeading(
     title: String,
-    topPadding: Dp
+    topPadding: Dp,
+    isHeaderOwned: Boolean = false
 ) {
     Text(
         text = title,
-        style = MaterialTheme.typography.headlineMedium,
+        style = MaterialTheme.typography.headlineSmall,
         fontWeight = FontWeight.Medium,
         color = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.padding(
-            start = 20.dp,
-            end = 20.dp,
-            top = topPadding,
-            bottom = 24.dp
-        )
+        modifier = Modifier
+            .padding(
+                start = 20.dp,
+                end = 20.dp,
+                top = topPadding,
+                bottom = 24.dp
+            )
+            .graphicsLayer {
+                alpha = if (isHeaderOwned) 0f else 1f
+            }
     )
 }
 
@@ -1423,7 +1488,7 @@ private fun EmptyLibraryContent(
         Spacer(Modifier.height(24.dp))
         Text(
             text = stringResource(R.string.empty_library_title),
-            style = MaterialTheme.typography.headlineMedium,
+            style = MaterialTheme.typography.headlineSmall,
             textAlign = TextAlign.Center
         )
         Spacer(Modifier.height(6.dp))
