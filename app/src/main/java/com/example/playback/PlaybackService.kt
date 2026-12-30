@@ -31,6 +31,7 @@ import com.example.data.LibraryFiles
 import com.example.data.model.AttachmentEntity
 import com.example.data.model.BookEntity
 import com.example.data.model.ReadStatus
+import com.example.data.model.pickResumeAudioTrack
 import com.google.android.gms.cast.MediaQueueItem
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
@@ -52,6 +53,8 @@ import kotlinx.coroutines.withContext
  */
 class PlaybackService : MediaLibraryService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    // Outlives onDestroy() so the final progress write and manifest sync finish cleanly.
+    private val persistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val repository get() = (application as FolioApplication).repository
 
     private var exoPlayer: ExoPlayer? = null
@@ -63,6 +66,9 @@ class PlaybackService : MediaLibraryService() {
     private var activeMediaId: Long? = null
     private var activePositionMs: Long = 0L
     private var activeDurationMs: Long = 0L
+    private var lastPersistedMediaId: Long? = null
+    private var lastPersistedPositionMs: Long = -1L
+    private var lastPersistedDurationMs: Long = -1L
 
     override fun onCreate() {
         super.onCreate()
@@ -469,14 +475,13 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private suspend fun resolveBookTracks(bookId: Long): Triple<List<MediaItem>, Int, Long>? {
+        runCatching { repository.pullProgressIfConfigured() }
         val book = repository.getBookSnapshot(bookId) ?: return null
         val tracks = repository.getAllAttachmentsSnapshot()
             .filter { it.bookId == bookId && it.isAudio && repository.attachmentFile(it).exists() }
             .sortedWith(compareBy(LibraryFiles.naturalNameOrder) { it.displayName })
         if (tracks.isEmpty()) return null
-        val resumeTrack = tracks.lastOrNull {
-            it.positionMs > 0L && (it.durationMs <= 0L || it.positionMs < it.durationMs)
-        } ?: tracks.first()
+        val resumeTrack = pickResumeAudioTrack(tracks) ?: tracks.first()
         val startIndex = tracks.indexOfFirst { it.id == resumeTrack.id }.coerceAtLeast(0)
         val items = tracks.mapNotNull { buildTrackMediaItem(book, it) }
         if (items.isEmpty()) return null
@@ -522,7 +527,14 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private fun persistProgress(attachmentId: Long, positionMs: Long, durationMs: Long) {
-        serviceScope.launch(Dispatchers.IO) {
+        val sameTrack = lastPersistedMediaId == attachmentId
+        val unchangedPos = kotlin.math.abs(positionMs - lastPersistedPositionMs) < 500L
+        val unchangedDur = kotlin.math.abs(durationMs - lastPersistedDurationMs) < 500L
+        if (sameTrack && unchangedPos && unchangedDur) return
+        lastPersistedMediaId = attachmentId
+        lastPersistedPositionMs = positionMs
+        lastPersistedDurationMs = durationMs
+        persistScope.launch {
             runCatching {
                 repository.updateAudioProgress(attachmentId, positionMs, durationMs)
             }
@@ -555,9 +567,13 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
-        castPlayer?.let { snapshotCurrentProgress(it) }
+        val player = castPlayer
+        val wasPlaying = player?.isPlaying == true
+        player?.let { snapshotCurrentProgress(it) }
         val finalId = activeMediaId
-        if (finalId != null && (activePositionMs > 0L || activeDurationMs > 0L)) {
+        // Only write a final save if actively playing or progress actually changed,
+        // so killing an idle paused service doesn't bump progressUpdatedAt over another device.
+        if (finalId != null && (wasPlaying || finalId != lastPersistedMediaId) && (activePositionMs > 0L || activeDurationMs > 0L)) {
             persistProgress(finalId, activePositionMs, activeDurationMs)
         }
         releaseEnhancer()

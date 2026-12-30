@@ -205,6 +205,19 @@ class FolioRepository(
         return synced
     }
 
+    suspend fun pullProgressIfConfigured(): Boolean = withContext(Dispatchers.IO) {
+        val prefs = preferencesRepository.userPreferences.first()
+        if (prefs.localTreeUri.isBlank()) return@withContext false
+        val updated = syncManager.pullProgress(prefs)
+        if (updated) preferencesRepository.setLastLibrarySync(System.currentTimeMillis())
+        updated
+    }
+
+    suspend fun getAttachmentsForBookSnapshot(bookId: Long): List<AttachmentEntity> =
+        withContext(Dispatchers.IO) {
+            attachmentDao.getAllSnapshot().filter { it.bookId == bookId }
+        }
+
     private suspend fun pushManifestIfConfigured() {
         syncManifestIfConfigured()
     }

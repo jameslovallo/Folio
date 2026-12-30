@@ -148,6 +148,7 @@ class FolioViewModel(
     init {
         // Restore the last open ebook or audiobook when the app starts.
         viewModelScope.launch {
+            runCatching { repository.pullProgressIfConfigured() }
             val prefs = repository.userPreferences.first()
             val attachments = repository.allAttachments.first()
             val epub = prefs.lastEpubAttachmentId
@@ -728,6 +729,12 @@ class FolioViewModel(
 
     suspend fun ensureAttachmentCached(attachment: AttachmentEntity): Boolean =
         repository.ensureAttachmentCached(attachment)
+
+    suspend fun pullProgressIfConfigured(): Boolean =
+        repository.pullProgressIfConfigured()
+
+    suspend fun getAttachmentsForBookSnapshot(bookId: Long): List<AttachmentEntity> =
+        repository.getAttachmentsForBookSnapshot(bookId)
 
     fun updateAudioProgress(attachmentId: Long, positionMs: Long, durationMs: Long) {
         viewModelScope.launch {

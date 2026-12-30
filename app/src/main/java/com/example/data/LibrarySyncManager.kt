@@ -37,9 +37,15 @@ class LibrarySyncManager(
     ): SyncResult = withContext(Dispatchers.IO) {
         runCatching {
             val tree = localTree(preferences) ?: return@runCatching SyncResult(false, "Choose a local sync folder first")
+            // Merge any newer playback/reading progress from the existing manifest before overwriting it.
+            manifestMutex.withLock {
+                mergeExistingManifestLocked(tree)
+                val books = bookDao.getAllBooksSnapshot()
+                val attachments = attachmentDao.getAllSnapshot()
+                writeLocalBytes(tree, listOf(MANIFEST_NAME), payload(books, attachments).toString().toByteArray(Charsets.UTF_8))
+            }
             val books = bookDao.getAllBooksSnapshot()
             val attachments = attachmentDao.getAllSnapshot()
-            writeLocalBytes(tree, listOf(MANIFEST_NAME), payload(books, attachments).toString().toByteArray(Charsets.UTF_8))
             val files = attachments.mapNotNull { attachment ->
                 LibraryFiles.fileFor(context, attachment.relativePath).takeIf { it.exists() }?.let { attachment to it }
             }
@@ -93,9 +99,7 @@ class LibrarySyncManager(
                 val obj = booksArray.optJSONObject(i) ?: continue
                 val incoming = bookFromJson(obj)
                 if (incoming.title.isBlank()) continue
-                val existing = (if (incoming.id != 0L) bookDao.getBookById(incoming.id) else null)
-                    ?: (if (incoming.isbnUid.isNotBlank()) bookDao.findByIsbn(incoming.isbnUid) else null)
-                    ?: bookDao.findByTitleAndAuthors(incoming.title, incoming.authors)
+                val existing = findMatchingBook(incoming)
                 val savedId = if (existing != null) {
                     bookDao.updateBook(
                         incoming.copy(
@@ -159,7 +163,7 @@ class LibrarySyncManager(
                 val existing = attachmentDao.findByBookAndName(mappedBookId, incoming.displayName)
                 if (existing != null) {
                     // Keep whichever device saved playback progress most recently.
-                    val takeIncomingProgress = incoming.progressUpdatedAt >= existing.progressUpdatedAt
+                    val takeIncomingProgress = shouldTakeIncomingProgress(incoming, existing)
                     attachmentDao.update(
                         existing.copy(
                             kind = incoming.kind,
@@ -279,11 +283,30 @@ class LibrarySyncManager(
         }
     }
 
-    /** Writes only the library manifest so progress changes reach the sync folder. */
+    /**
+     * Lightweight manifest-only pull that merges newer playback and EPUB progress
+     * from the sync folder into the local database without copying book files.
+     * Returns true if any local attachment row was updated.
+     */
+    suspend fun pullProgress(preferences: UserPreferences): Boolean = withContext(Dispatchers.IO) {
+        manifestMutex.withLock {
+            runCatching {
+                val tree = localTree(preferences) ?: return@runCatching false
+                mergeExistingManifestLocked(tree)
+            }.getOrDefault(false)
+        }
+    }
+
+    /**
+     * Merges newer progress from the existing manifest first, then writes the
+     * combined library manifest so one device never overwrites another's newer
+     * playback position.
+     */
     suspend fun pushManifest(preferences: UserPreferences): Boolean = withContext(Dispatchers.IO) {
         manifestMutex.withLock {
             runCatching {
                 val tree = localTree(preferences) ?: return@runCatching false
+                mergeExistingManifestLocked(tree)
                 val books = bookDao.getAllBooksSnapshot()
                 val attachments = attachmentDao.getAllSnapshot()
                 writeLocalBytes(
@@ -295,6 +318,74 @@ class LibrarySyncManager(
             }.getOrDefault(false)
         }
     }
+
+    private suspend fun mergeExistingManifestLocked(tree: DocumentFile): Boolean {
+        val doc = findLocalFile(tree, listOf(MANIFEST_NAME)) ?: return false
+        val raw = runCatching { readLocalBytes(doc) }.getOrNull() ?: return false
+        val root = runCatching { JSONObject(String(raw, Charsets.UTF_8)) }.getOrNull() ?: return false
+        val booksArray = root.optJSONArray("books") ?: return false
+        val attachmentsArray = root.optJSONArray("attachments") ?: return false
+
+        val idMap = mutableMapOf<Long, Long>()
+        for (i in 0 until booksArray.length()) {
+            val obj = booksArray.optJSONObject(i) ?: continue
+            val incoming = bookFromJson(obj)
+            if (incoming.title.isBlank() || incoming.id == 0L) continue
+            val existing = findMatchingBook(incoming) ?: continue
+            idMap[incoming.id] = existing.id
+        }
+
+        var updatedAny = false
+        for (i in 0 until attachmentsArray.length()) {
+            val obj = attachmentsArray.optJSONObject(i) ?: continue
+            val incoming = attachmentFromJson(obj)
+            val mappedBookId = idMap[incoming.bookId] ?: continue
+            if (incoming.displayName.isBlank()) continue
+            val existing = attachmentDao.findByBookAndName(mappedBookId, incoming.displayName) ?: continue
+            if (shouldTakeIncomingProgress(incoming, existing)) {
+                val changed = incoming.positionMs != existing.positionMs ||
+                    incoming.durationMs != existing.durationMs ||
+                    incoming.epubPage != existing.epubPage ||
+                    incoming.progressUpdatedAt != existing.progressUpdatedAt
+                if (changed) {
+                    attachmentDao.update(
+                        existing.copy(
+                            positionMs = incoming.positionMs,
+                            durationMs = if (incoming.durationMs > 0L) incoming.durationMs else existing.durationMs,
+                            epubPage = incoming.epubPage,
+                            progressUpdatedAt = incoming.progressUpdatedAt
+                        )
+                    )
+                    updatedAny = true
+                }
+            }
+        }
+        return updatedAny
+    }
+
+    private suspend fun findMatchingBook(incoming: BookEntity): BookEntity? {
+        if (incoming.isbnUid.isNotBlank()) {
+            bookDao.findByIsbn(incoming.isbnUid)?.let { return it }
+        }
+        bookDao.findByTitleAndAuthors(incoming.title, incoming.authors)?.let { return it }
+        if (incoming.id != 0L) {
+            val byId = bookDao.getBookById(incoming.id)
+            if (byId != null && byId.title.equals(incoming.title, ignoreCase = true)) {
+                return byId
+            }
+        }
+        return null
+    }
+
+    private fun shouldTakeIncomingProgress(incoming: AttachmentEntity, existing: AttachmentEntity): Boolean =
+        when {
+            incoming.progressUpdatedAt > existing.progressUpdatedAt -> true
+            incoming.progressUpdatedAt < existing.progressUpdatedAt -> false
+            // Legacy rows without timestamps: prefer whichever has further playback/reading progress.
+            incoming.positionMs > existing.positionMs -> true
+            incoming.epubPage > existing.epubPage -> true
+            else -> false
+        }
 
     private fun localTree(preferences: UserPreferences): DocumentFile? {
         if (preferences.localTreeUri.isBlank()) return null

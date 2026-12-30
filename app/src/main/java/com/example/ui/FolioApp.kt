@@ -44,6 +44,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -55,6 +58,7 @@ import com.example.data.LibraryFiles
 import com.example.data.local.CsvFormat
 import com.example.data.model.AttachmentEntity
 import com.example.data.model.SearchFilter
+import com.example.data.model.pickResumeAudioTrack
 import com.example.playback.LocalMediaServer
 import com.example.playback.PlaybackService
 import com.example.ui.components.FullPlayerOverlay
@@ -204,7 +208,11 @@ fun FolioApp(viewModel: FolioViewModel) {
         }
     }
 
-    fun startAudio(attachment: AttachmentEntity, autoPlay: Boolean = true) {
+    fun startAudio(
+        attachment: AttachmentEntity,
+        autoPlay: Boolean = true,
+        freshTracks: List<AttachmentEntity>? = null
+    ) {
         val controller = mediaController
         val file = viewModel.attachmentFile(attachment)
         if (controller == null || !file.exists()) {
@@ -215,7 +223,8 @@ fun FolioApp(viewModel: FolioViewModel) {
         }
         // All audio files attached to the same book play as one continuous book,
         // in natural file name order.
-        val tracks = allAttachments
+        val sourceTracks = freshTracks ?: allAttachments
+        val tracks = sourceTracks
             .filter { it.bookId == attachment.bookId && it.isAudio }
             .sortedWith(compareBy(LibraryFiles.naturalNameOrder) { it.displayName })
             .filter { viewModel.attachmentFile(it).exists() }
@@ -268,13 +277,14 @@ fun FolioApp(viewModel: FolioViewModel) {
         viewModel.setLastAudioAttachment(attachment.id)
     }
 
-    fun resumeAudioAttachment(bookId: Long): AttachmentEntity? {
-        val tracks = allAttachments
+    fun resumeAudioAttachment(
+        bookId: Long,
+        sourceTracks: List<AttachmentEntity> = allAttachments
+    ): AttachmentEntity? {
+        val tracks = sourceTracks
             .filter { it.bookId == bookId && it.isAudio }
             .sortedWith(compareBy(LibraryFiles.naturalNameOrder) { it.displayName })
-        if (tracks.isEmpty()) return null
-        return tracks.lastOrNull { it.positionMs > 0L && (it.durationMs <= 0L || it.positionMs < it.durationMs) }
-            ?: tracks.first()
+        return pickResumeAudioTrack(tracks)
     }
 
     fun seekWithinBook(deltaMs: Long) {
@@ -291,15 +301,24 @@ fun FolioApp(viewModel: FolioViewModel) {
         editorVisible = false
         editingBookId = null
         if (attachment.isAudio) {
-            val target = if (resumeAudio) resumeAudioAttachment(attachment.bookId) ?: attachment else attachment
-            if (viewModel.attachmentFile(target).exists()) {
-                startAudio(target, autoPlay)
-            } else {
-                scope.launch {
+            scope.launch {
+                runCatching { viewModel.pullProgressIfConfigured() }
+                val freshTracks = viewModel.getAttachmentsForBookSnapshot(attachment.bookId)
+                    .filter { it.isAudio }
+                    .sortedWith(compareBy(LibraryFiles.naturalNameOrder) { it.displayName })
+                val freshSelected = freshTracks.firstOrNull { it.id == attachment.id } ?: attachment
+                val target = if (resumeAudio) {
+                    pickResumeAudioTrack(freshTracks) ?: freshSelected
+                } else {
+                    freshSelected
+                }
+                if (viewModel.attachmentFile(target).exists()) {
+                    startAudio(target, autoPlay, freshTracks)
+                } else {
                     snackbarHostState.showSnackbar("Loading ${target.displayName}…", duration = SnackbarDuration.Short)
                     val cached = viewModel.ensureAttachmentCached(target)
                     if (cached) {
-                        startAudio(target, autoPlay)
+                        startAudio(target, autoPlay, freshTracks)
                     } else {
                         snackbarHostState.showSnackbar("Could not find ${target.displayName} in sync folder")
                     }
@@ -340,6 +359,42 @@ fun FolioApp(viewModel: FolioViewModel) {
         viewModel.consumeRestoreAttachment()
         // Restore the player paused at the saved position; do not start playback.
         openAttachment(attachment, resumeAudio = true, autoPlay = false)
+    }
+
+    // Pull newer playback progress from the sync folder when returning to the app.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, mediaController, currentAudioBookId) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val controller = mediaController
+                if (controller?.isPlaying == true) return@LifecycleEventObserver
+                scope.launch {
+                    val updated = runCatching { viewModel.pullProgressIfConfigured() }.getOrDefault(false)
+                    if (!updated || controller == null || controller.isPlaying) return@launch
+                    val bookId = currentAudioBookId ?: return@launch
+                    val freshTracks = viewModel.getAttachmentsForBookSnapshot(bookId)
+                        .filter { it.isAudio }
+                        .sortedWith(compareBy(LibraryFiles.naturalNameOrder) { it.displayName })
+                    val target = pickResumeAudioTrack(freshTracks) ?: return@launch
+                    val currentId = controller.currentMediaItem?.mediaId?.toLongOrNull()
+                    val currentPos = controller.currentPosition.coerceAtLeast(0L)
+                    val targetPos = target.positionMs.coerceAtLeast(0L)
+                    val differs = target.id != currentId || kotlin.math.abs(targetPos - currentPos) > 2_000L
+                    if (!differs || controller.isPlaying) return@launch
+                    val targetIndex = (0 until controller.mediaItemCount)
+                        .firstOrNull { controller.getMediaItemAt(it).mediaId == target.id.toString() }
+                        ?: return@launch
+                    controller.seekTo(targetIndex, targetPos)
+                    nowPlayingAttachmentId = target.id
+                    positionMs = targetPos
+                    if (target.durationMs > 0L) {
+                        durationMs = target.durationMs
+                    }
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     // Zero-permission SAF launchers for StoryGraph / Goodreads CSV import & export
