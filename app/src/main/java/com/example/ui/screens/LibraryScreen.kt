@@ -276,7 +276,9 @@ fun LibraryScreen(
             headingLineHeightPx
         ) {
             derivedStateOf {
-                val visibleByKey = libraryListState.layoutInfo.visibleItemsInfo.associateBy { it.key }
+                val layoutInfo = libraryListState.layoutInfo
+                val visibleByKey = layoutInfo.visibleItemsInfo.associateBy { it.key }
+                val beforePaddingPx = layoutInfo.beforeContentPadding
                 val firstIdx = libraryListState.firstVisibleItemIndex
                 val collapsedCenteredTop = ((collapsedHeaderHeightPx - headingLineHeightPx) / 2).coerceAtLeast(0)
 
@@ -288,7 +290,7 @@ fun LibraryScreen(
                     val triggerY = if (i == 0) expandedHeaderHeightPx else collapsedHeaderHeightPx
                     val visible = visibleByKey[spec.key]
                     if (visible != null) {
-                        val textTop = visible.offset + spec.topPaddingPx
+                        val textTop = visible.offset + beforePaddingPx + spec.topPaddingPx
                         if (textTop <= triggerY) {
                             activePos = i
                             activeTextTop = textTop
