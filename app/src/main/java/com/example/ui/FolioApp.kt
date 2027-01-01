@@ -73,6 +73,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val META_COVER_TITLE = PlaybackService.META_COVER_TITLE
 private const val META_COVER_AUTHOR = PlaybackService.META_COVER_AUTHOR
@@ -151,6 +152,10 @@ fun FolioApp(viewModel: FolioViewModel) {
         }
     }
 
+    var lastPolledMediaId by remember { mutableStateOf<Long?>(null) }
+    var lastObservedPlaybackPositionMs by remember { mutableStateOf(0L) }
+    var hasMovedSinceOpen by remember { mutableStateOf(false) }
+
     LaunchedEffect(mediaController) {
         val controller = mediaController ?: return@LaunchedEffect
         while (true) {
@@ -158,10 +163,15 @@ fun FolioApp(viewModel: FolioViewModel) {
             val playing = controller.isPlaying
             val pos = controller.currentPosition.coerceAtLeast(0L)
             val dur = controller.duration.takeIf { it > 0L } ?: 0L
-            isPlaying = playing
-            positionMs = pos
-            durationMs = dur
-            if (mediaId != null) {
+            if (isPlaying != playing) isPlaying = playing
+            if (positionMs != pos) positionMs = pos
+            if (dur > 0L && durationMs != dur) durationMs = dur
+            if (playing && kotlin.math.abs(pos - lastObservedPlaybackPositionMs) > 500L) {
+                hasMovedSinceOpen = true
+            }
+            if (mediaId != null && mediaId != lastPolledMediaId) {
+                lastPolledMediaId = mediaId
+                lastObservedPlaybackPositionMs = pos
                 // Read the book details from the player session so they survive
                 // activity or composable state changes while audio keeps playing.
                 val metadata = controller.currentMediaItem?.mediaMetadata
@@ -269,6 +279,9 @@ fun FolioApp(viewModel: FolioViewModel) {
         currentAudioCoverAuthor = book?.primaryAuthor.orEmpty()
         currentAudioCoverUrl = book?.effectiveCoverUrl.orEmpty()
         nowPlayingAttachmentId = startTrack.id
+        lastPolledMediaId = startTrack.id
+        lastObservedPlaybackPositionMs = startTrack.positionMs.coerceAtLeast(0L)
+        hasMovedSinceOpen = false
         positionMs = startTrack.positionMs
         durationMs = startTrack.durationMs
         showFullPlayer = true
@@ -294,15 +307,88 @@ fun FolioApp(viewModel: FolioViewModel) {
         } else {
             controller.seekForward()
         }
+        hasMovedSinceOpen = true
         positionMs = controller.currentPosition.coerceAtLeast(0L)
+    }
+
+    fun formatSyncTimestamp(ms: Long): String {
+        val totalSeconds = (ms / 1000L).coerceAtLeast(0L)
+        val hours = totalSeconds / 3600L
+        val minutes = (totalSeconds % 3600L) / 60L
+        val seconds = totalSeconds % 60L
+        return if (hours > 0L) {
+            String.format("%d:%02d:%02d", hours, minutes, seconds)
+        } else {
+            String.format("%d:%02d", minutes, seconds)
+        }
+    }
+
+    suspend fun applyRemoteProgressIfNewer(bookId: Long, showPromptIfPlaying: Boolean) {
+        val controller = mediaController ?: return
+        val freshTracks = viewModel.getAttachmentsForBookSnapshot(bookId)
+            .filter { it.isAudio }
+            .sortedWith(compareBy(LibraryFiles.naturalNameOrder) { it.displayName })
+        val target = pickResumeAudioTrack(freshTracks) ?: return
+        val currentId = controller.currentMediaItem?.mediaId?.toLongOrNull()
+        val currentPos = controller.currentPosition.coerceAtLeast(0L)
+        val targetPos = target.positionMs.coerceAtLeast(0L)
+        val delta = kotlin.math.abs(targetPos - currentPos)
+        val differs = target.id != currentId || delta > 2_000L
+        if (!differs) return
+        val targetIndex = (0 until controller.mediaItemCount)
+            .firstOrNull { controller.getMediaItemAt(it).mediaId == target.id.toString() }
+            ?: return
+        if (!controller.isPlaying) {
+            controller.seekTo(targetIndex, targetPos)
+            nowPlayingAttachmentId = target.id
+            lastPolledMediaId = target.id
+            lastObservedPlaybackPositionMs = targetPos
+            positionMs = targetPos
+            if (target.durationMs > 0L) durationMs = target.durationMs
+        } else if (showPromptIfPlaying && (target.id != currentId || delta > 10_000L)) {
+            val res = snackbarHostState.showSnackbar(
+                message = "Newer position synced (${formatSyncTimestamp(targetPos)})",
+                actionLabel = "Jump",
+                duration = SnackbarDuration.Long
+            )
+            if (res == SnackbarResult.ActionPerformed) {
+                controller.seekTo(targetIndex, targetPos)
+                nowPlayingAttachmentId = target.id
+                lastPolledMediaId = target.id
+                lastObservedPlaybackPositionMs = targetPos
+                positionMs = targetPos
+                if (target.durationMs > 0L) durationMs = target.durationMs
+            }
+        }
     }
 
     fun openAttachment(attachment: AttachmentEntity, resumeAudio: Boolean = false, autoPlay: Boolean = true) {
         editorVisible = false
         editingBookId = null
         if (attachment.isAudio) {
+            // Paint Now Playing immediately with local metadata so opening never blocks on SAF.
+            val book = libraryState.allBooks.find { it.id == attachment.bookId }
+            currentAudioTitle = book?.title ?: attachment.displayName
+            currentAudioSubtitle = book?.authors?.takeIf { it.isNotBlank() } ?: book?.primaryAuthor.orEmpty()
+            currentAudioCoverTitle = currentAudioTitle
+            currentAudioCoverAuthor = book?.primaryAuthor.orEmpty()
+            currentAudioCoverUrl = book?.effectiveCoverUrl.orEmpty()
+            currentAudioBookId = attachment.bookId
+            nowPlayingAttachmentId = attachment.id
+            positionMs = attachment.positionMs
+            durationMs = attachment.durationMs
+            showFullPlayer = true
+
             scope.launch {
-                runCatching { viewModel.pullProgressIfConfigured() }
+                // Fast check for remote progress before starting playback when user taps Play,
+                // capped at 400ms so slow cloud folders never stall the player.
+                val finishedQuickPull = if (autoPlay) {
+                    withTimeoutOrNull(400L) {
+                        runCatching { viewModel.pullProgressIfConfigured(force = true) }.getOrDefault(false)
+                    } != null
+                } else {
+                    false
+                }
                 val freshTracks = viewModel.getAttachmentsForBookSnapshot(attachment.bookId)
                     .filter { it.isAudio }
                     .sortedWith(compareBy(LibraryFiles.naturalNameOrder) { it.displayName })
@@ -320,7 +406,15 @@ fun FolioApp(viewModel: FolioViewModel) {
                     if (cached) {
                         startAudio(target, autoPlay, freshTracks)
                     } else {
+                        showFullPlayer = false
                         snackbarHostState.showSnackbar("Could not find ${target.displayName} in sync folder")
+                        return@launch
+                    }
+                }
+                if (!finishedQuickPull) {
+                    val updated = runCatching { viewModel.pullProgressIfConfigured(force = true) }.getOrDefault(false)
+                    if (updated) {
+                        applyRemoteProgressIfNewer(attachment.bookId, showPromptIfPlaying = autoPlay)
                     }
                 }
             }
@@ -369,27 +463,13 @@ fun FolioApp(viewModel: FolioViewModel) {
                 val controller = mediaController
                 if (controller?.isPlaying == true) return@LifecycleEventObserver
                 scope.launch {
-                    val updated = runCatching { viewModel.pullProgressIfConfigured() }.getOrDefault(false)
+                    val updated = runCatching { viewModel.pullProgressIfConfigured(force = true) }.getOrDefault(false)
                     if (!updated || controller == null || controller.isPlaying) return@launch
-                    val bookId = currentAudioBookId ?: return@launch
-                    val freshTracks = viewModel.getAttachmentsForBookSnapshot(bookId)
-                        .filter { it.isAudio }
-                        .sortedWith(compareBy(LibraryFiles.naturalNameOrder) { it.displayName })
-                    val target = pickResumeAudioTrack(freshTracks) ?: return@launch
-                    val currentId = controller.currentMediaItem?.mediaId?.toLongOrNull()
-                    val currentPos = controller.currentPosition.coerceAtLeast(0L)
-                    val targetPos = target.positionMs.coerceAtLeast(0L)
-                    val differs = target.id != currentId || kotlin.math.abs(targetPos - currentPos) > 2_000L
-                    if (!differs || controller.isPlaying) return@launch
-                    val targetIndex = (0 until controller.mediaItemCount)
-                        .firstOrNull { controller.getMediaItemAt(it).mediaId == target.id.toString() }
+                    val mediaId = controller.currentMediaItem?.mediaId?.toLongOrNull()
+                    val bookId = currentAudioBookId
+                        ?: mediaId?.let { id -> allAttachments.firstOrNull { it.id == id }?.bookId }
                         ?: return@launch
-                    controller.seekTo(targetIndex, targetPos)
-                    nowPlayingAttachmentId = target.id
-                    positionMs = targetPos
-                    if (target.durationMs > 0L) {
-                        durationMs = target.durationMs
-                    }
+                    applyRemoteProgressIfNewer(bookId, showPromptIfPlaying = false)
                 }
             }
         }
@@ -698,17 +778,22 @@ fun FolioApp(viewModel: FolioViewModel) {
                 },
                 onSeekBack = { seekWithinBook(-15_000L) },
                 onSeekForward = { seekWithinBook(30_000L) },
-                onSeekTo = { target -> mediaController?.seekTo(target.coerceAtLeast(0L)) },
+                onSeekTo = { target ->
+                    mediaController?.seekTo(target.coerceAtLeast(0L))
+                    hasMovedSinceOpen = true
+                },
                 onToggleBoost = { setVolumeBoost(!boostEnabled) },
                 onCollapse = {
                     val controller = mediaController
                     val id = nowPlayingAttachmentId
-                    if (controller != null && id != null) {
+                    if (controller != null && id != null && hasMovedSinceOpen) {
                         viewModel.updateAudioProgress(
                             id,
                             controller.currentPosition.coerceAtLeast(0L),
-                            controller.duration.takeIf { it > 0L } ?: durationMs
+                            controller.duration.takeIf { it > 0L } ?: durationMs,
+                            writeManifest = true
                         )
+                        hasMovedSinceOpen = false
                     }
                     showFullPlayer = false
                 }

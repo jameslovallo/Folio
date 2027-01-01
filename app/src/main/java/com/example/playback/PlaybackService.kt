@@ -44,6 +44,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Background audiobook playback with a MediaLibrarySession (Android Auto,
@@ -69,6 +70,8 @@ class PlaybackService : MediaLibraryService() {
     private var lastPersistedMediaId: Long? = null
     private var lastPersistedPositionMs: Long = -1L
     private var lastPersistedDurationMs: Long = -1L
+    // Prevents an idle paused player from stamping a fresh timestamp over another device's progress.
+    private var hasLocalPlaybackChange: Boolean = false
 
     override fun onCreate() {
         super.onCreate()
@@ -105,7 +108,8 @@ class PlaybackService : MediaLibraryService() {
                     val finishedId = activeMediaId
                     val dur = cast.duration.takeIf { it > 0L } ?: activeDurationMs
                     if (finishedId != null && dur > 0L) {
-                        persistProgress(finishedId, dur, dur)
+                        persistProgress(finishedId, dur, dur, writeManifest = true)
+                        hasLocalPlaybackChange = false
                         serviceScope.launch { repository.setLastAudioAttachment(0L) }
                     }
                 }
@@ -114,10 +118,28 @@ class PlaybackService : MediaLibraryService() {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 applyBoost()
                 snapshotCurrentProgress(cast)
-                if (!isPlaying) {
+                if (isPlaying) {
+                    hasLocalPlaybackChange = true
+                } else if (hasLocalPlaybackChange) {
                     val id = activeMediaId
                     if (id != null && (activePositionMs > 0L || activeDurationMs > 0L)) {
-                        persistProgress(id, activePositionMs, activeDurationMs)
+                        persistProgress(id, activePositionMs, activeDurationMs, writeManifest = true)
+                        hasLocalPlaybackChange = false
+                    }
+                }
+            }
+
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int
+            ) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+                    snapshotCurrentProgress(cast)
+                    val id = activeMediaId
+                    if (id != null) {
+                        hasLocalPlaybackChange = true
+                        persistProgress(id, activePositionMs, activeDurationMs, writeManifest = false)
                     }
                 }
             }
@@ -126,31 +148,38 @@ class PlaybackService : MediaLibraryService() {
                 val previousId = activeMediaId
                 val previousPos = activePositionMs
                 val previousDur = activeDurationMs
-                if (previousId != null && previousId != mediaItem?.mediaId?.toLongOrNull()) {
+                val shouldSavePrev = hasLocalPlaybackChange || reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO
+                if (previousId != null && previousId != mediaItem?.mediaId?.toLongOrNull() && shouldSavePrev) {
                     val savePos = if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && previousDur > 0L) {
                         previousDur
                     } else {
                         previousPos
                     }
                     if (savePos > 0L || previousDur > 0L) {
-                        persistProgress(previousId, savePos, previousDur)
+                        persistProgress(
+                            previousId,
+                            savePos,
+                            previousDur,
+                            writeManifest = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO
+                        )
                     }
                 }
                 snapshotCurrentProgress(cast)
             }
         })
 
-        // Periodically save playback progress while playing (including on Android Auto
-        // when the phone UI isn't open).
+        // Periodically write the lightweight per-device progress sidecar while playing
+        // (including on Android Auto when the phone UI isn't open).
         serviceScope.launch {
             while (true) {
                 delay(PROGRESS_SAVE_INTERVAL_MS)
                 val player = castPlayer ?: continue
                 if (player.isPlaying) {
+                    hasLocalPlaybackChange = true
                     snapshotCurrentProgress(player)
                     val id = activeMediaId
                     if (id != null && (activePositionMs > 0L || activeDurationMs > 0L)) {
-                        persistProgress(id, activePositionMs, activeDurationMs)
+                        persistProgress(id, activePositionMs, activeDurationMs, writeManifest = false)
                     }
                 }
             }
@@ -475,7 +504,9 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private suspend fun resolveBookTracks(bookId: Long): Triple<List<MediaItem>, Int, Long>? {
-        runCatching { repository.pullProgressIfConfigured() }
+        withTimeoutOrNull(1_500L) {
+            runCatching { repository.pullProgressIfConfigured(force = true) }
+        }
         val book = repository.getBookSnapshot(bookId) ?: return null
         val tracks = repository.getAllAttachmentsSnapshot()
             .filter { it.bookId == bookId && it.isAudio && repository.attachmentFile(it).exists() }
@@ -526,17 +557,23 @@ class PlaybackService : MediaLibraryService() {
         activeDurationMs = player.duration.takeIf { it > 0L } ?: activeDurationMs
     }
 
-    private fun persistProgress(attachmentId: Long, positionMs: Long, durationMs: Long) {
+    private fun persistProgress(
+        attachmentId: Long,
+        positionMs: Long,
+        durationMs: Long,
+        writeManifest: Boolean
+    ) {
         val sameTrack = lastPersistedMediaId == attachmentId
         val unchangedPos = kotlin.math.abs(positionMs - lastPersistedPositionMs) < 500L
         val unchangedDur = kotlin.math.abs(durationMs - lastPersistedDurationMs) < 500L
-        if (sameTrack && unchangedPos && unchangedDur) return
+        if (sameTrack && unchangedPos && unchangedDur && !writeManifest) return
+        if (sameTrack && unchangedPos && unchangedDur && !hasLocalPlaybackChange) return
         lastPersistedMediaId = attachmentId
         lastPersistedPositionMs = positionMs
         lastPersistedDurationMs = durationMs
         persistScope.launch {
             runCatching {
-                repository.updateAudioProgress(attachmentId, positionMs, durationMs)
+                repository.updateAudioProgress(attachmentId, positionMs, durationMs, writeManifest = writeManifest)
             }
         }
     }
@@ -571,10 +608,10 @@ class PlaybackService : MediaLibraryService() {
         val wasPlaying = player?.isPlaying == true
         player?.let { snapshotCurrentProgress(it) }
         val finalId = activeMediaId
-        // Only write a final save if actively playing or progress actually changed,
+        // Only write a final save if actively playing or local playback actually changed,
         // so killing an idle paused service doesn't bump progressUpdatedAt over another device.
-        if (finalId != null && (wasPlaying || finalId != lastPersistedMediaId) && (activePositionMs > 0L || activeDurationMs > 0L)) {
-            persistProgress(finalId, activePositionMs, activeDurationMs)
+        if (finalId != null && (wasPlaying || hasLocalPlaybackChange) && (activePositionMs > 0L || activeDurationMs > 0L)) {
+            persistProgress(finalId, activePositionMs, activeDurationMs, writeManifest = true)
         }
         releaseEnhancer()
         mediaSession?.release()
@@ -651,7 +688,7 @@ class PlaybackService : MediaLibraryService() {
         const val META_COVER_URL = "folio_cover_url"
         const val SEEK_BACK_MS = 15_000L
         const val SEEK_FORWARD_MS = 30_000L
-        private const val PROGRESS_SAVE_INTERVAL_MS = 5_000L
+        private const val PROGRESS_SAVE_INTERVAL_MS = 15_000L
         private const val BOOST_GAIN_MB = 800
     }
 }

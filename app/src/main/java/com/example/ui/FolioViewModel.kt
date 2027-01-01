@@ -146,9 +146,8 @@ class FolioViewModel(
     val attachProgress: StateFlow<Float?> = _attachProgress.asStateFlow()
 
     init {
-        // Restore the last open ebook or audiobook when the app starts.
+        // Restore the last open ebook or audiobook immediately without waiting on SAF I/O.
         viewModelScope.launch {
-            runCatching { repository.pullProgressIfConfigured() }
             val prefs = repository.userPreferences.first()
             val attachments = repository.allAttachments.first()
             val epub = prefs.lastEpubAttachmentId
@@ -156,14 +155,16 @@ class FolioViewModel(
                 ?.let { id -> attachments.firstOrNull { it.id == id && it.isEpub } }
             if (epub != null) {
                 _restoreAttachment.value = epub
-                return@launch
+            } else {
+                val audio = prefs.lastAudioAttachmentId
+                    .takeIf { it > 0L }
+                    ?.let { id -> attachments.firstOrNull { it.id == id && it.isAudio } }
+                if (audio != null) {
+                    _restoreAttachment.value = audio
+                }
             }
-            val audio = prefs.lastAudioAttachmentId
-                .takeIf { it > 0L }
-                ?.let { id -> attachments.firstOrNull { it.id == id && it.isAudio } }
-            if (audio != null) {
-                _restoreAttachment.value = audio
-            }
+            // Check remote progress in the background so cold start stays instant.
+            runCatching { repository.pullProgressIfConfigured(force = true) }
         }
         viewModelScope.launch {
             repository.allBooks.collect { books ->
@@ -730,15 +731,20 @@ class FolioViewModel(
     suspend fun ensureAttachmentCached(attachment: AttachmentEntity): Boolean =
         repository.ensureAttachmentCached(attachment)
 
-    suspend fun pullProgressIfConfigured(): Boolean =
-        repository.pullProgressIfConfigured()
+    suspend fun pullProgressIfConfigured(force: Boolean = false): Boolean =
+        repository.pullProgressIfConfigured(force = force)
 
     suspend fun getAttachmentsForBookSnapshot(bookId: Long): List<AttachmentEntity> =
         repository.getAttachmentsForBookSnapshot(bookId)
 
-    fun updateAudioProgress(attachmentId: Long, positionMs: Long, durationMs: Long) {
+    fun updateAudioProgress(
+        attachmentId: Long,
+        positionMs: Long,
+        durationMs: Long,
+        writeManifest: Boolean = false
+    ) {
         viewModelScope.launch {
-            repository.updateAudioProgress(attachmentId, positionMs, durationMs)
+            repository.updateAudioProgress(attachmentId, positionMs, durationMs, writeManifest = writeManifest)
         }
     }
 

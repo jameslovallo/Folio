@@ -183,17 +183,33 @@ class FolioRepository(
     fun attachmentFile(attachment: AttachmentEntity): File =
         LibraryFiles.fileFor(filesContext, attachment.relativePath)
 
-    suspend fun updateAudioProgress(attachmentId: Long, positionMs: Long, durationMs: Long) {
+    suspend fun updateAudioProgress(
+        attachmentId: Long,
+        positionMs: Long,
+        durationMs: Long,
+        writeManifest: Boolean = false
+    ) {
         withContext(Dispatchers.IO) {
             attachmentDao.updateAudioProgress(attachmentId, positionMs, durationMs, System.currentTimeMillis())
-            pushManifestIfConfigured()
+            val prefs = preferencesRepository.userPreferences.first()
+            if (prefs.localTreeUri.isBlank()) return@withContext
+            if (writeManifest) {
+                // Full manifest write (on pause/stop/collapse) also updates the per-device sidecar.
+                syncManager.pushManifest(prefs)
+            } else {
+                // Periodic playback tick: write only the tiny per-device sidecar (~5ms, zero stutter).
+                syncManager.pushProgress(prefs)
+            }
         }
     }
 
     suspend fun updateEpubPage(attachmentId: Long, page: Int) {
         withContext(Dispatchers.IO) {
             attachmentDao.updateEpubPage(attachmentId, page, System.currentTimeMillis())
-            pushManifestIfConfigured()
+            val prefs = preferencesRepository.userPreferences.first()
+            if (prefs.localTreeUri.isNotBlank()) {
+                syncManager.pushProgress(prefs)
+            }
         }
     }
 
@@ -205,10 +221,10 @@ class FolioRepository(
         return synced
     }
 
-    suspend fun pullProgressIfConfigured(): Boolean = withContext(Dispatchers.IO) {
+    suspend fun pullProgressIfConfigured(force: Boolean = false): Boolean = withContext(Dispatchers.IO) {
         val prefs = preferencesRepository.userPreferences.first()
         if (prefs.localTreeUri.isBlank()) return@withContext false
-        val updated = syncManager.pullProgress(prefs)
+        val updated = syncManager.pullProgress(prefs, force = force)
         if (updated) preferencesRepository.setLastLibrarySync(System.currentTimeMillis())
         updated
     }
